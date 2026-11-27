@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FIELD-I</string>
+    <string name="title_activity_main">FIELD-I</string>
+    <string name="package_name">com.fuse.fieldi</string>
+    <string name="custom_url_scheme">com.fuse.fieldi</string>
+</resources>

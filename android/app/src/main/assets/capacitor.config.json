@@ -1,0 +1,10 @@
+{
+	"appId": "com.fuse.fieldi",
+	"appName": "FIELD-I",
+	"webDir": "dist",
+	"backgroundColor": "#202124",
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#202124"
+	}
+}

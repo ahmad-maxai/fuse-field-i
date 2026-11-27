@@ -1,0 +1,6 @@
+{
+  "name": "FUSE: FIELD-I",
+  "description": "FUSE: FIELD-I (Field Intelligence) — Android-focused geospatial field-intelligence application foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

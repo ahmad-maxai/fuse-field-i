@@ -1,0 +1,37 @@
+import { Copy } from 'lucide-react';
+
+export interface ProfileHeaderProps {
+  userId: string;
+}
+
+export function ProfileHeader({ userId }: ProfileHeaderProps) {
+  return (
+    <div className="flex flex-col items-center text-center">
+      <div
+        aria-hidden="true"
+        className="flex h-[76px] w-[76px] items-center justify-center rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043]"
+      >
+        <svg viewBox="0 0 24 24" className="h-11 w-11" aria-hidden="true">
+          <circle cx="12" cy="8.5" r="3.6" fill="rgba(232,234,237,0.52)" />
+          <path
+            d="M5.2 19.2c.6-3.1 3.3-5 6.8-5s6.2 1.9 6.8 5"
+            fill="rgba(232,234,237,0.52)"
+          />
+        </svg>
+      </div>
+
+      <div className="mt-3 flex items-center justify-center gap-2">
+        <span className="text-[15px] font-medium text-[#E8EAED] font-mono-tabular">
+          User ID: {userId}
+        </span>
+        <span
+          aria-label="Copy User ID"
+          role="img"
+          className="inline-flex items-center justify-center text-[#E8EAED]/90"
+        >
+          <Copy className="h-4 w-4" strokeWidth={1.85} />
+        </span>
+      </div>
+    </div>
+  );
+}

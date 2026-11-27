@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build outputs & caches
+build/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+
+# AI Studio reference attachments (not for public repo)
+public/assets/aistudio/
+
+# Android local configuration & build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/*.iml
+android/capacitor-cordova-android-plugins/build/
+android/app/src/main/assets/public/
+
+# Signing credentials & keystores
+*.jks
+*.keystore
+*.p12
+keystore.properties
+
+# OS / temporary files
+.DS_Store
+*.log
