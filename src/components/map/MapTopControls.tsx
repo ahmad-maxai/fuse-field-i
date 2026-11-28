@@ -1,11 +1,22 @@
+import type { OverlayOriginRect } from '../../types/navigation';
 import { CircleUserRound, SlidersHorizontal, Sun } from 'lucide-react';
 import { FloatingSurface, IconButton } from '../ui';
 
 export interface MapTopControlsProps {
   dimmedCanvas: boolean;
   onToggleBrightness: () => void;
-  onOpenSettings: () => void;
-  onOpenProfile: () => void;
+  onOpenSettings: (origin: OverlayOriginRect) => void;
+  onOpenProfile: (origin: OverlayOriginRect) => void;
+}
+
+function toOriginRect(element: HTMLElement): OverlayOriginRect {
+  const rect = element.getBoundingClientRect();
+  return {
+    top: rect.top,
+    left: rect.left,
+    width: rect.width,
+    height: rect.height,
+  };
 }
 
 export function MapTopControls({
@@ -25,7 +36,7 @@ export function MapTopControls({
           <IconButton
             surface="transparent"
             label="Settings"
-            onClick={onOpenSettings}
+            onClick={(event) => onOpenSettings(toOriginRect(event.currentTarget))}
           >
             <SlidersHorizontal className="h-[19px] w-[19px]" strokeWidth={1.9} />
           </IconButton>
@@ -47,7 +58,7 @@ export function MapTopControls({
           surface="floating"
           size="lg"
           label="Open Profile"
-          onClick={onOpenProfile}
+          onClick={(event) => onOpenProfile(toOriginRect(event.currentTarget))}
           className="bg-[#303134]/95"
         >
           <CircleUserRound className="h-8 w-8 text-[#E8EAED]" strokeWidth={1.5} />

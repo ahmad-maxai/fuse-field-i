@@ -10,3 +10,11 @@ export const PRIMARY_DESTINATIONS: readonly NavigationDestinationItem[] = [
   { id: 'analytics', label: 'Analytics' },
   { id: 'session', label: 'Session' },
 ] as const;
+
+export interface OverlayOriginRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+

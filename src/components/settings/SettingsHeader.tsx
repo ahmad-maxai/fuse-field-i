@@ -7,17 +7,17 @@ export interface SettingsHeaderProps {
 
 export function SettingsHeader({ onClose }: SettingsHeaderProps) {
   return (
-    <header className="grid shrink-0 grid-cols-[44px_1fr_44px] items-center px-4 pt-3.5 pb-2.5">
+    <header className="grid shrink-0 grid-cols-[44px_1fr_44px] items-center px-4 pt-4 pb-3">
       <IconButton
         surface="primary"
         label="Close Settings"
         onClick={onClose}
-        className="h-10 w-10 min-h-[44px] min-w-[44px] border-transparent bg-[#3C4043]"
+        className="squircle-circle h-11 w-11 min-h-[44px] min-w-[44px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043]"
       >
         <ArrowLeft className="h-5 w-5 text-[#E8EAED]" strokeWidth={2} />
       </IconButton>
 
-      <h1 className="text-center text-[18px] font-semibold leading-tight text-[#E8EAED] truncate">
+      <h1 className="truncate text-center text-[18px] font-semibold leading-tight text-[#E8EAED]">
         Settings
       </h1>
 

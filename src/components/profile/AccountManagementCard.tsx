@@ -2,26 +2,26 @@ export function AccountManagementCard() {
   return (
     <section
       aria-labelledby="account-management-heading"
-      className="rounded-2xl border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-4 py-3.5 text-[#E8EAED]"
+      className="text-[#E8EAED]"
     >
       <h2
         id="account-management-heading"
-        className="border-b border-[rgba(255,255,255,0.12)] pb-2.5 text-[15px] font-medium leading-snug text-[#E8EAED]"
+        className="text-[15px] font-semibold leading-snug tracking-[-0.01em] text-[#E8EAED]"
       >
         Account Management
       </h2>
 
-      <div className="flex flex-col pt-1.5">
+      <div className="mt-2 flex flex-col">
         <button
           type="button"
-          className="flex min-h-[40px] w-full items-center rounded-xl px-2 -mx-2 text-left text-[14px] font-normal text-[#E8EAED] transition-colors duration-150 hover:bg-[#5F6368]/45 active:bg-[#5F6368]/65 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
+          className="squircle-row -mx-2.5 flex min-h-[44px] w-[calc(100%+20px)] items-center px-2.5 text-left text-[14px] font-normal text-[#E8EAED] transition-colors duration-150 hover:bg-[#3C4043]/65 active:bg-[#3C4043] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
         >
           Edit Profile
         </button>
 
         <button
           type="button"
-          className="flex min-h-[40px] w-full items-center rounded-xl px-2 -mx-2 text-left text-[14px] font-normal text-[#E8EAED] transition-colors duration-150 hover:bg-[#5F6368]/45 active:bg-[#5F6368]/65 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
+          className="squircle-row -mx-2.5 flex min-h-[44px] w-[calc(100%+20px)] items-center px-2.5 text-left text-[14px] font-normal text-[#E8EAED] transition-colors duration-150 hover:bg-[#3C4043]/65 active:bg-[#3C4043] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
         >
           Sign Out
         </button>

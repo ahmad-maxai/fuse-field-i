@@ -6,10 +6,10 @@ export interface ProfileHeaderProps {
 
 export function ProfileHeader({ userId }: ProfileHeaderProps) {
   return (
-    <div className="flex flex-col items-center text-center">
+    <div className="flex flex-col items-center pt-1 text-center">
       <div
         aria-hidden="true"
-        className="flex h-[76px] w-[76px] items-center justify-center rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043]"
+        className="squircle-circle flex h-[80px] w-[80px] items-center justify-center border border-[rgba(255,255,255,0.12)] bg-[#3C4043]"
       >
         <svg viewBox="0 0 24 24" className="h-11 w-11" aria-hidden="true">
           <circle cx="12" cy="8.5" r="3.6" fill="rgba(232,234,237,0.52)" />
@@ -20,8 +20,8 @@ export function ProfileHeader({ userId }: ProfileHeaderProps) {
         </svg>
       </div>
 
-      <div className="mt-3 flex items-center justify-center gap-2">
-        <span className="text-[15px] font-medium text-[#E8EAED] font-mono-tabular">
+      <div className="mt-3.5 flex items-center justify-center gap-2">
+        <span className="font-mono-tabular text-[15px] font-medium text-[#E8EAED]">
           User ID: {userId}
         </span>
         <span

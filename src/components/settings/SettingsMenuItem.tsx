@@ -35,7 +35,7 @@ export function SettingsMenuItem({ item, onSelect }: SettingsMenuItemProps) {
     <button
       type="button"
       onClick={() => onSelect?.(item.id)}
-      className="flex min-h-[52px] w-full items-center gap-4 px-5 py-3 text-left text-[#E8EAED] transition-colors duration-150 hover:bg-[#3C4043]/60 active:bg-[#3C4043] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
+      className="flex min-h-[56px] w-full items-center gap-4 px-5 py-3.5 text-left text-[#E8EAED] transition-colors duration-150 hover:bg-[#3C4043]/60 active:bg-[#3C4043] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
     >
       <Icon
         className="h-5 w-5 shrink-0 text-[#E8EAED]"

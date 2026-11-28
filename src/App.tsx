@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
-import type { PrimaryDestination } from './types/navigation';
+import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import { MapCanvas, MapTopControls } from './components/map';
 import { DestinationShellPanel } from './components/shell/DestinationShellPanel';
 import { SettingsOverlay } from './components/settings';
@@ -8,11 +8,17 @@ import { ProfileOverlay } from './components/profile';
 
 const THEME_STORAGE_KEY = 'fuse-field-i:canvas-dim';
 
+type ActiveOverlay = 'settings' | 'profile' | null;
+
 export default function App() {
   const [activeDestination, setActiveDestination] =
     useState<PrimaryDestination>('map');
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
+  const [controlsHidden, setControlsHidden] = useState(false);
+  const [settingsOrigin, setSettingsOrigin] =
+    useState<OverlayOriginRect | null>(null);
+  const [profileOrigin, setProfileOrigin] =
+    useState<OverlayOriginRect | null>(null);
   const [dimmedCanvas, setDimmedCanvas] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(THEME_STORAGE_KEY) === 'true';
@@ -29,26 +35,34 @@ export default function App() {
     }
   }, [dimmedCanvas]);
 
-  const modalActive = settingsOpen || profileOpen;
+  function handleOpenSettings(origin: OverlayOriginRect) {
+    setSettingsOrigin(origin);
+    setControlsHidden(true);
+    setActiveOverlay('settings');
+  }
+
+  function handleOpenProfile(origin: OverlayOriginRect) {
+    setProfileOrigin(origin);
+    setControlsHidden(true);
+    setActiveOverlay('profile');
+  }
+
+  function handleCloseOverlay() {
+    setActiveOverlay(null);
+  }
 
   return (
     <MotionConfig reducedMotion="user">
       <main className="relative h-[100dvh] w-full overflow-hidden bg-[#202124] text-[#E8EAED]">
         <MapCanvas dimmed={dimmedCanvas} />
 
-        {!modalActive ? (
+        {!controlsHidden ? (
           <>
             <MapTopControls
               dimmedCanvas={dimmedCanvas}
               onToggleBrightness={() => setDimmedCanvas((prev) => !prev)}
-              onOpenSettings={() => {
-                setProfileOpen(false);
-                setSettingsOpen(true);
-              }}
-              onOpenProfile={() => {
-                setSettingsOpen(false);
-                setProfileOpen(true);
-              }}
+              onOpenSettings={handleOpenSettings}
+              onOpenProfile={handleOpenProfile}
             />
 
             <DestinationShellPanel
@@ -58,12 +72,24 @@ export default function App() {
           </>
         ) : null}
 
-        <AnimatePresence>
-          {settingsOpen ? (
-            <SettingsOverlay onClose={() => setSettingsOpen(false)} />
+        <AnimatePresence
+          onExitComplete={() => {
+            setControlsHidden(false);
+          }}
+        >
+          {activeOverlay === 'settings' ? (
+            <SettingsOverlay
+              key="settings-overlay"
+              originRect={settingsOrigin}
+              onClose={handleCloseOverlay}
+            />
           ) : null}
-          {profileOpen ? (
-            <ProfileOverlay onClose={() => setProfileOpen(false)} />
+          {activeOverlay === 'profile' ? (
+            <ProfileOverlay
+              key="profile-overlay"
+              originRect={profileOrigin}
+              onClose={handleCloseOverlay}
+            />
           ) : null}
         </AnimatePresence>
       </main>

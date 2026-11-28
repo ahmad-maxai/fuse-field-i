@@ -69,3 +69,44 @@ body,
   background-color: #5F6368;
   border-radius: 9999px;
 }
+
+.squircle-panel {
+  border-radius: 28px;
+}
+
+.squircle-circle {
+  border-radius: 9999px;
+}
+
+.squircle-row {
+  border-radius: 14px;
+}
+
+.squircle-footer {
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+@supports (corner-shape: squircle) {
+  .squircle-panel {
+    corner-shape: squircle;
+    border-radius: 40px;
+  }
+
+  .squircle-circle {
+    corner-shape: squircle;
+    border-radius: 9999px;
+  }
+
+  .squircle-row {
+    corner-shape: squircle;
+    border-radius: 14px;
+  }
+
+  .squircle-footer {
+    corner-shape: squircle;
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
+  }
+}
+
