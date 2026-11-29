@@ -9,11 +9,15 @@ import {
   Shield,
   Smartphone,
 } from 'lucide-react';
-import type { SettingsCategoryItem, SettingsIconKey } from '../../data/settingsCategories';
+import type {
+  SettingsCategoryId,
+  SettingsCategoryItem,
+  SettingsIconKey,
+} from '../../data/settingsCategories';
 
 export interface SettingsMenuItemProps {
   item: SettingsCategoryItem;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: SettingsCategoryId) => void;
 }
 
 const ICON_MAP: Record<SettingsIconKey, typeof Shield> = {

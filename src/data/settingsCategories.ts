@@ -1,3 +1,14 @@
+export type SettingsCategoryId =
+  | 'security-authentication'
+  | 'session-management'
+  | 'gps-location'
+  | 'network-monitoring'
+  | 'synchronization'
+  | 'data-storage'
+  | 'map-visualization'
+  | 'connected-devices'
+  | 'about';
+
 export type SettingsIconKey =
   | 'shield'
   | 'hourglass'
@@ -10,7 +21,7 @@ export type SettingsIconKey =
   | 'info';
 
 export interface SettingsCategoryItem {
-  id: string;
+  id: SettingsCategoryId;
   label: string;
   description?: string;
   icon: SettingsIconKey;

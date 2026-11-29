@@ -1,11 +1,25 @@
-import { useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   SETTINGS_PINNED_FOOTER_CATEGORY,
   SETTINGS_SCROLLABLE_CATEGORIES,
+  type SettingsCategoryId,
+  type SettingsCategoryItem,
 } from '../../data/settingsCategories';
 import { useOriginOverlayTransition } from '../../hooks/useOriginOverlayTransition';
 import type { OverlayOriginRect } from '../../types/navigation';
+import {
+  AboutSettingsScreen,
+  DevicesSettingsScreen,
+  GpsSettingsScreen,
+  MapSettingsScreen,
+  NetworkSettingsScreen,
+  SecuritySettingsScreen,
+  SessionSettingsScreen,
+  StorageSettingsScreen,
+  SyncSettingsScreen,
+} from './screens';
+import { SettingsDetailShell } from './shared';
 import { SettingsFooter } from './SettingsFooter';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsMenu } from './SettingsMenu';
@@ -15,31 +29,72 @@ export interface SettingsOverlayProps {
   onClose: () => void;
 }
 
+const ALL_SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
+  ...SETTINGS_SCROLLABLE_CATEGORIES,
+  SETTINGS_PINNED_FOOTER_CATEGORY,
+];
+
 function getDefaultSettingsOrigin(): OverlayOriginRect {
   return { top: 16, left: 16, width: 44, height: 44 };
 }
 
+function renderCategoryScreen(categoryId: SettingsCategoryId) {
+  switch (categoryId) {
+    case 'security-authentication':
+      return <SecuritySettingsScreen />;
+    case 'session-management':
+      return <SessionSettingsScreen />;
+    case 'gps-location':
+      return <GpsSettingsScreen />;
+    case 'network-monitoring':
+      return <NetworkSettingsScreen />;
+    case 'synchronization':
+      return <SyncSettingsScreen />;
+    case 'data-storage':
+      return <StorageSettingsScreen />;
+    case 'map-visualization':
+      return <MapSettingsScreen />;
+    case 'connected-devices':
+      return <DevicesSettingsScreen />;
+    case 'about':
+      return <AboutSettingsScreen />;
+  }
+}
+
 export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
+  const listScrollTopRef = useRef(0);
+  const [activeCategoryId, setActiveCategoryId] =
+    useState<SettingsCategoryId | null>(null);
+
   const { targetRect, flipFromOrigin, shouldReduceMotion } =
     useOriginOverlayTransition(slotRef, originRect, getDefaultSettingsOrigin);
+
+  const activeCategory = activeCategoryId
+    ? (ALL_SETTINGS_CATEGORIES.find((item) => item.id === activeCategoryId) ??
+      null)
+    : null;
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        onClose();
+        if (activeCategoryId !== null) {
+          setActiveCategoryId(null);
+        } else {
+          onClose();
+        }
       }
     }
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [activeCategoryId, onClose]);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      aria-label={activeCategory ? `Settings — ${activeCategory.label}` : 'Settings'}
       className="fixed inset-0 z-40 flex flex-col items-center justify-start pt-[calc(var(--safe-top)+16px)] pb-[calc(var(--safe-bottom)+16px)] pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)]"
     >
       {/* Responsive target geometry slot (measured before paint) */}
@@ -123,9 +178,84 @@ export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
             }}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <SettingsHeader onClose={onClose} />
-            <SettingsMenu items={SETTINGS_SCROLLABLE_CATEGORIES} />
-            <SettingsFooter item={SETTINGS_PINNED_FOOTER_CATEGORY} />
+            <AnimatePresence initial={false} mode="wait">
+              {activeCategory ? (
+                <motion.div
+                  key={`category-${activeCategory.id}`}
+                  style={{ willChange: 'transform, opacity' }}
+                  initial={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: 16 }
+                  }
+                  animate={{
+                    opacity: 1,
+                    x: 0,
+                    transition: shouldReduceMotion
+                      ? { duration: 0.12 }
+                      : { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 0, transition: { duration: 0.1 } }
+                      : {
+                          opacity: 0,
+                          x: 12,
+                          transition: { duration: 0.12, ease: 'easeIn' },
+                        }
+                  }
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <SettingsDetailShell
+                    category={activeCategory}
+                    onBack={() => setActiveCategoryId(null)}
+                  >
+                    {renderCategoryScreen(activeCategory.id)}
+                  </SettingsDetailShell>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="settings-main-list"
+                  style={{ willChange: 'transform, opacity' }}
+                  initial={
+                    shouldReduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: -12 }
+                  }
+                  animate={{
+                    opacity: 1,
+                    x: 0,
+                    transition: shouldReduceMotion
+                      ? { duration: 0.12 }
+                      : { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+                  }}
+                  exit={
+                    shouldReduceMotion
+                      ? { opacity: 0, transition: { duration: 0.1 } }
+                      : {
+                          opacity: 0,
+                          x: -10,
+                          transition: { duration: 0.11, ease: 'easeIn' },
+                        }
+                  }
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                >
+                  <SettingsHeader onClose={onClose} />
+                  <SettingsMenu
+                    items={SETTINGS_SCROLLABLE_CATEGORIES}
+                    initialScrollTop={listScrollTopRef.current}
+                    onScrollPositionChange={(scrollTop) => {
+                      listScrollTopRef.current = scrollTop;
+                    }}
+                    onSelectCategory={setActiveCategoryId}
+                  />
+                  <SettingsFooter
+                    item={SETTINGS_PINNED_FOOTER_CATEGORY}
+                    onSelect={setActiveCategoryId}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
         </motion.div>
       ) : null}

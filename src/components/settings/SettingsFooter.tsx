@@ -1,9 +1,12 @@
-import type { SettingsCategoryItem } from '../../data/settingsCategories';
+import type {
+  SettingsCategoryId,
+  SettingsCategoryItem,
+} from '../../data/settingsCategories';
 import { SettingsMenuItem } from './SettingsMenuItem';
 
 export interface SettingsFooterProps {
   item: SettingsCategoryItem;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: SettingsCategoryId) => void;
 }
 
 export function SettingsFooter({ item, onSelect }: SettingsFooterProps) {
