@@ -1,27 +1,16 @@
-import type { MapStyleId, MapViewMode } from './mapVisualConfig';
+import {
+  APPROVED_EXPLODED_LAYER_DEFINITIONS,
+  INITIAL_EXPLODED_LAYER_VISIBILITY,
+  type ExplodedLayerDefinition,
+  type ExplodedLayerId,
+  type MapStyleId,
+  type MapViewMode,
+} from './mapVisualConfig';
 
-export interface ExplodedLayerItem {
-  id:
-    | 'base-map'
-    | 'users-per-neighbourhood'
-    | 'routes'
-    | 'network-strength'
-    | 'house-clusters';
-  order: number;
-  label: string;
-}
+export type ExplodedLayerItem = ExplodedLayerDefinition;
 
-export const APPROVED_EXPLODED_LAYERS: readonly ExplodedLayerItem[] = [
-  { id: 'base-map', order: 1, label: 'Base Map' },
-  {
-    id: 'users-per-neighbourhood',
-    order: 2,
-    label: 'Users per Neighbourhood',
-  },
-  { id: 'routes', order: 3, label: 'Routes' },
-  { id: 'network-strength', order: 4, label: 'Network Strength' },
-  { id: 'house-clusters', order: 5, label: 'House Clusters' },
-] as const;
+export const APPROVED_EXPLODED_LAYERS: readonly ExplodedLayerDefinition[] =
+  APPROVED_EXPLODED_LAYER_DEFINITIONS;
 
 export interface MapVisualizationPreferences {
   mapStyle: MapStyleId;
@@ -30,24 +19,19 @@ export interface MapVisualizationPreferences {
   rememberLastView: boolean;
   defaultStyle: MapStyleId;
   defaultViewMode: MapViewMode;
-  visibleLayers: Record<ExplodedLayerItem['id'], boolean>;
+  visibleLayers: Record<ExplodedLayerId, boolean>;
 }
 
-export const INITIAL_MAP_VISUALIZATION_PREFERENCES: MapVisualizationPreferences = {
-  mapStyle: 'satellite',
-  viewMode: '2d',
-  explodedMode: false,
-  rememberLastView: true,
-  defaultStyle: 'satellite',
-  defaultViewMode: '2d',
-  visibleLayers: {
-    'base-map': true,
-    'users-per-neighbourhood': true,
-    routes: true,
-    'network-strength': true,
-    'house-clusters': true,
-  },
-};
+export const INITIAL_MAP_VISUALIZATION_PREFERENCES: MapVisualizationPreferences =
+  {
+    mapStyle: 'satellite',
+    viewMode: '2d',
+    explodedMode: false,
+    rememberLastView: true,
+    defaultStyle: 'satellite',
+    defaultViewMode: '2d',
+    visibleLayers: { ...INITIAL_EXPLODED_LAYER_VISIBILITY },
+  };
 
 export interface AboutAppMetadata {
   applicationName: string;
@@ -76,6 +60,7 @@ export const ABOUT_APP_METADATA: AboutAppMetadata = {
     'Tailwind CSS',
     'Motion',
     'Lucide React',
+    'MapLibre GL JS',
     'Capacitor Android',
   ],
 } as const;

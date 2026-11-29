@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { MAP_STYLE_OPTIONS, type MapStyleId, type MapViewMode } from '../../../data/mapVisualConfig';
 import {
-  APPROVED_EXPLODED_LAYERS,
-  INITIAL_MAP_VISUALIZATION_PREFERENCES,
-  type ExplodedLayerItem,
-  type MapVisualizationPreferences,
-} from '../../../data/settingsContent';
+  APPROVED_EXPLODED_LAYER_DEFINITIONS,
+  MAP_STYLE_OPTIONS,
+  type ExplodedLayerId,
+  type MapStyleId,
+  type MapViewMode,
+} from '../../../data/mapVisualConfig';
 import { SegmentedControl } from '../../ui';
 import {
   SettingsInfoRow,
@@ -13,6 +12,21 @@ import {
   SettingsSection,
   SettingsToggleRow,
 } from '../shared';
+
+export interface MapSettingsScreenProps {
+  selectedStyle: MapStyleId;
+  onSelectStyle: (style: MapStyleId) => void;
+  viewMode: MapViewMode;
+  onChangeViewMode: (mode: MapViewMode) => void;
+  explodedOpen: boolean;
+  onToggleExploded: (open: boolean) => void;
+  layerVisibility: Record<ExplodedLayerId, boolean>;
+  onToggleLayer: (layerId: ExplodedLayerId) => void;
+  rememberLastView: boolean;
+  onToggleRememberLastView: (enabled: boolean) => void;
+  defaultViewMode: MapViewMode;
+  onChangeDefaultViewMode: (mode: MapViewMode) => void;
+}
 
 const VIEW_MODE_OPTIONS: readonly { value: MapViewMode; label: string }[] = [
   { value: '2d', label: '2D' },
@@ -22,26 +36,25 @@ const VIEW_MODE_OPTIONS: readonly { value: MapViewMode; label: string }[] = [
 const STYLE_SEGMENT_OPTIONS: readonly { value: MapStyleId; label: string }[] =
   MAP_STYLE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }));
 
-export function MapSettingsScreen() {
-  const [prefs, setPrefs] = useState<MapVisualizationPreferences>(
-    INITIAL_MAP_VISUALIZATION_PREFERENCES,
-  );
-
-  function toggleLayer(layerId: ExplodedLayerItem['id']) {
-    setPrefs((prev) => ({
-      ...prev,
-      visibleLayers: {
-        ...prev.visibleLayers,
-        [layerId]: !prev.visibleLayers[layerId],
-      },
-    }));
-  }
-
+export function MapSettingsScreen({
+  selectedStyle,
+  onSelectStyle,
+  viewMode,
+  onChangeViewMode,
+  explodedOpen,
+  onToggleExploded,
+  layerVisibility,
+  onToggleLayer,
+  rememberLastView,
+  onToggleRememberLastView,
+  defaultViewMode,
+  onChangeDefaultViewMode,
+}: MapSettingsScreenProps) {
   return (
     <>
       <SettingsPrototypeNote>
-        UI preference controls for map presentation. Changes update local
-        preview settings without altering the static satellite backdrop.
+        Controls stay synchronized with the live geographic map, style
+        selection, 2D/3D camera tilt, and Exploded Mode spatial layers.
       </SettingsPrototypeNote>
 
       <SettingsSection title="Map Style & View Mode">
@@ -51,17 +64,15 @@ export function MapSettingsScreen() {
               Map style selection
             </p>
             <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--clipmax-fg-muted)] min-[375px]:text-[12px]">
-              Choose base rendering style preference
+              Switches live geographic style while preserving camera position
             </p>
           </div>
           <div className="overflow-x-auto">
             <SegmentedControl
               ariaLabel="Map style selection"
               options={STYLE_SEGMENT_OPTIONS}
-              value={prefs.mapStyle}
-              onChange={(mapStyle) =>
-                setPrefs((prev) => ({ ...prev, mapStyle }))
-              }
+              value={selectedStyle}
+              onChange={onSelectStyle}
             />
           </div>
         </div>
@@ -72,44 +83,42 @@ export function MapSettingsScreen() {
               2D view / 3D view
             </p>
             <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--clipmax-fg-muted)] min-[375px]:text-[12px]">
-              Active perspective preference:{' '}
-              {prefs.viewMode === '2d' ? '2D view' : '3D view'}
+              Active perspective:{' '}
+              {viewMode === '2d' ? '2D planimetric view' : '3D pitched view'}
             </p>
           </div>
           <SegmentedControl
             ariaLabel="Map perspective view"
             options={VIEW_MODE_OPTIONS}
-            value={prefs.viewMode}
-            onChange={(viewMode) => setPrefs((prev) => ({ ...prev, viewMode }))}
+            value={viewMode}
+            onChange={onChangeViewMode}
           />
         </div>
 
         <SettingsToggleRow
           label="Exploded Mode"
-          description="Separate approved spatial layers while keeping exact geographic coordinate alignment, scale, and orientation"
-          checked={prefs.explodedMode}
-          onChange={(explodedMode) =>
-            setPrefs((prev) => ({ ...prev, explodedMode }))
-          }
+          description="Separate the 5 approved spatial layers vertically while keeping identical WGS84 coordinates, scale, and orientation"
+          checked={explodedOpen}
+          onChange={onToggleExploded}
         />
       </SettingsSection>
 
       <SettingsSection title="Spatial Layer Visibility (Exploded Mode)">
         <SettingsInfoRow
           label="Geographic alignment"
-          description="All layers share the same coordinate reference system, scale, orientation, and positioning"
+          description="All layers share the live MapLibre WGS84 (EPSG:4326) coordinate reference system and camera projection"
         />
-        {APPROVED_EXPLODED_LAYERS.map((layer) => (
+        {APPROVED_EXPLODED_LAYER_DEFINITIONS.map((layer) => (
           <SettingsToggleRow
             key={layer.id}
             label={`${layer.order}. ${layer.label}`}
             description={
-              prefs.visibleLayers[layer.id]
-                ? 'Visible in Exploded Mode'
-                : 'Hidden in Exploded Mode'
+              layerVisibility[layer.id]
+                ? `Visible · ${layer.emptyState}`
+                : `Hidden · ${layer.emptyState}`
             }
-            checked={prefs.visibleLayers[layer.id]}
-            onChange={() => toggleLayer(layer.id)}
+            checked={layerVisibility[layer.id]}
+            onChange={() => onToggleLayer(layer.id)}
           />
         ))}
       </SettingsSection>
@@ -118,10 +127,8 @@ export function MapSettingsScreen() {
         <SettingsToggleRow
           label="Remember last map view"
           description="Reopen using the most recent map style and view mode"
-          checked={prefs.rememberLastView}
-          onChange={(rememberLastView) =>
-            setPrefs((prev) => ({ ...prev, rememberLastView }))
-          }
+          checked={rememberLastView}
+          onChange={onToggleRememberLastView}
         />
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="min-w-0 flex-1">
@@ -135,10 +142,8 @@ export function MapSettingsScreen() {
           <SegmentedControl
             ariaLabel="Default map view mode"
             options={VIEW_MODE_OPTIONS}
-            value={prefs.defaultViewMode}
-            onChange={(defaultViewMode) =>
-              setPrefs((prev) => ({ ...prev, defaultViewMode }))
-            }
+            value={defaultViewMode}
+            onChange={onChangeDefaultViewMode}
           />
         </div>
       </SettingsSection>

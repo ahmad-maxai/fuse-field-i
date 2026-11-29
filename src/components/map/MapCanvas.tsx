@@ -1,17 +1,382 @@
-import { STATIC_SATELLITE_IMAGE } from '../../data/mapVisualConfig';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Map as MapLibreMap,
+  setWorkerUrl,
+  type ErrorEvent as MapErrorEvent,
+} from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 
-export function MapCanvas() {
+setWorkerUrl(maplibreWorkerUrl);
+import type {
+  ExplodedLayerId,
+  MapCameraState,
+  MapStyleId,
+  MapViewMode,
+} from '../../data/mapVisualConfig';
+import {
+  resolveMapStyleSpec,
+  type AttributionEntry,
+  type MapProviderId,
+} from '../../services/mapProvider';
+import {
+  projectGeoQuadFromMap,
+  resolveReferenceGeoBounds,
+  type ProjectedGeoQuad,
+  type SpatialGeoBounds,
+} from '../../services/spatialLayers';
+import type { UiTheme } from '../../theme/tokens';
+import { ExplodedSpatialStack } from './ExplodedSpatialStack';
+
+export interface MapCanvasProps {
+  selectedStyle: MapStyleId;
+  viewMode: MapViewMode;
+  explodedOpen: boolean;
+  layerVisibility: Record<ExplodedLayerId, boolean>;
+  focusedLayerId: ExplodedLayerId | null;
+  theme: UiTheme;
+  camera: MapCameraState;
+  onCameraChange: (next: MapCameraState) => void;
+  onAttributionChange: (items: readonly AttributionEntry[]) => void;
+}
+
+type MapStatus = 'loading' | 'ready' | 'error' | 'unavailable';
+
+export function MapCanvas({
+  selectedStyle,
+  viewMode,
+  explodedOpen,
+  layerVisibility,
+  focusedLayerId,
+  theme,
+  camera,
+  onCameraChange,
+  onAttributionChange,
+}: MapCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const boundsRef = useRef<SpatialGeoBounds | null>(null);
+  const cameraRef = useRef<MapCameraState>(camera);
+  const onCameraChangeRef = useRef(onCameraChange);
+  const styleSignatureRef = useRef<string>('');
+  const targetPitchRef = useRef<number>(
+    explodedOpen ? 52 : viewMode === '3d' ? 50 : 0,
+  );
+
+  cameraRef.current = camera;
+  onCameraChangeRef.current = onCameraChange;
+  targetPitchRef.current = explodedOpen ? 52 : viewMode === '3d' ? 50 : 0;
+
+  const [status, setStatus] = useState<MapStatus>('loading');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [overrideProvider, setOverrideProvider] = useState<
+    MapProviderId | undefined
+  >(undefined);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [projectedQuad, setProjectedQuad] = useState<ProjectedGeoQuad | null>(
+    null,
+  );
+  const [mapReady, setMapReady] = useState(false);
+
+  const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    const nextBounds = resolveReferenceGeoBounds(
+      center.lng,
+      center.lat,
+      zoom,
+      boundsRef.current,
+    );
+    boundsRef.current = nextBounds;
+    setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+  }, []);
+
+  // Initialize MapLibre GL JS WebGL engine once
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let disposed = false;
+    let map: MapLibreMap | null = null;
+
+    try {
+      const instance = new MapLibreMap({
+        container,
+        style: {
+          version: 8,
+          sources: {},
+          layers: [
+            {
+              id: 'initial-backdrop',
+              type: 'background',
+              paint: {
+                'background-color': theme === 'dark' ? '#202124' : '#F4F5F6',
+              },
+            },
+          ],
+        },
+        center: cameraRef.current.center,
+        zoom: cameraRef.current.zoom,
+        bearing: cameraRef.current.bearing,
+        pitch: cameraRef.current.pitch,
+        maxPitch: 62,
+        attributionControl: false,
+      });
+
+      map = instance;
+      mapRef.current = instance;
+
+      const handleMove = () => {
+        if (disposed) return;
+        const c = instance.getCenter();
+        onCameraChangeRef.current({
+          center: [c.lng, c.lat],
+          zoom: instance.getZoom(),
+          bearing: instance.getBearing(),
+          pitch: instance.getPitch(),
+        });
+        syncProjectedGeometry(instance);
+      };
+
+      const handleLoad = () => {
+        if (disposed) return;
+        setMapReady(true);
+        syncProjectedGeometry(instance);
+      };
+
+      const handleIdle = () => {
+        if (disposed) return;
+        setStatus((prev) =>
+          prev === 'error' || prev === 'unavailable' ? prev : 'ready',
+        );
+      };
+
+      const handleError = (event: MapErrorEvent) => {
+        if (disposed) return;
+        const message =
+          event?.error instanceof Error ? event.error.message : '';
+        // Surface real provider/network/WebGL failures when tiles fail cleanly
+        if (
+          message.includes('Failed to fetch') ||
+          message.includes('NetworkError') ||
+          message.includes('401') ||
+          message.includes('403') ||
+          message.includes('WebGL')
+        ) {
+          setErrorMessage(
+            message || 'Map tile provider request failed.',
+          );
+          setStatus('error');
+        }
+      };
+
+      instance.on('load', handleLoad);
+      instance.on('idle', handleIdle);
+      instance.on('move', handleMove);
+      instance.on('resize', handleMove);
+      instance.on('error', handleError);
+
+      setMapReady(true);
+      syncProjectedGeometry(instance);
+    } catch (error) {
+      setStatus('unavailable');
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'WebGL geographic map renderer could not be initialized.',
+      );
+    }
+
+    return () => {
+      disposed = true;
+      mapRef.current = null;
+      setMapReady(false);
+      map?.remove();
+    };
+    // Initialize engine once cleanly; style, theme, and camera updates are handled below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retryNonce]);
+
+  // Apply decoupled provider style while preserving live camera state (center/zoom/bearing/pitch)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    let cancelled = false;
+    const baseVisible = layerVisibility['base-map'];
+    const signature = `${overrideProvider || 'env'}:${selectedStyle}:${theme}:${viewMode}:${baseVisible}:${retryNonce}`;
+
+    if (styleSignatureRef.current === signature) return;
+
+    setStatus((prev) => (prev === 'unavailable' ? prev : 'loading'));
+    setErrorMessage(null);
+
+    resolveMapStyleSpec({
+      styleId: selectedStyle,
+      theme,
+      viewMode,
+      baseMapVisible: baseVisible,
+      overrideProvider,
+    }).then((result) => {
+      if (cancelled || !mapRef.current) return;
+
+      onAttributionChange(result.attributionItems);
+
+      if (!result.ready) {
+        setStatus('unavailable');
+        setErrorMessage(result.message);
+        return;
+      }
+
+      // Snapshot exact camera before style swap to guarantee preservation
+      const preservedCenter = map.getCenter();
+      const preservedZoom = map.getZoom();
+      const preservedBearing = map.getBearing();
+      const preservedPitch = map.getPitch();
+
+      styleSignatureRef.current = signature;
+      map.setStyle(result.style, { diff: false });
+
+      map.once('style.load', () => {
+        if (cancelled || !mapRef.current) return;
+        map.jumpTo({
+          center: preservedCenter,
+          zoom: preservedZoom,
+          bearing: preservedBearing,
+          pitch: preservedPitch,
+        });
+        const desiredPitch = targetPitchRef.current;
+        if (Math.abs(preservedPitch - desiredPitch) >= 1) {
+          map.easeTo({
+            pitch: desiredPitch,
+            duration: 280,
+            essential: true,
+          });
+        }
+        syncProjectedGeometry(map);
+        setStatus('ready');
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedStyle,
+    theme,
+    viewMode,
+    layerVisibility,
+    mapReady,
+    overrideProvider,
+    retryNonce,
+    onAttributionChange,
+    syncProjectedGeometry,
+  ]);
+
+  // Synchronize 2D/3D & Exploded Mode oblique camera tilt smoothly without resetting center/zoom
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    const targetPitch = explodedOpen ? 52 : viewMode === '3d' ? 50 : 0;
+    const currentPitch = map.getPitch();
+    if (Math.abs(currentPitch - targetPitch) < 1) return;
+
+    map.easeTo({
+      pitch: targetPitch,
+      duration: 320,
+      essential: true,
+    });
+  }, [viewMode, explodedOpen, mapReady]);
+
+  // Ensure projected quad refreshes when Exploded Mode opens/closes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    syncProjectedGeometry(map);
+  }, [explodedOpen, layerVisibility, mapReady, syncProjectedGeometry]);
+
   return (
     <div
-      aria-label="Geographic map background"
+      aria-label="Geographic map workspace"
       className="fixed inset-0 z-0 overflow-hidden bg-[var(--clipmax-bg-main)]"
     >
-      <img
-        src={STATIC_SATELLITE_IMAGE.src}
-        alt={STATIC_SATELLITE_IMAGE.alt}
-        draggable={false}
-        className="pointer-events-none h-full w-full select-none object-cover object-center"
+      {/* WebGL MapLibre GL JS viewport */}
+      <div ref={containerRef} className="h-full w-full" />
+
+      {/* Geographically projected Exploded Mode layers (2..5) anchored above Base Map */}
+      <ExplodedSpatialStack
+        explodedOpen={explodedOpen}
+        projectedQuad={projectedQuad}
+        layerVisibility={layerVisibility}
+        focusedLayerId={focusedLayerId}
+        theme={theme}
       />
+
+      {/* Non-intrusive loading state */}
+      {status === 'loading' ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed top-[74px] left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1.5 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+          <span>Loading map…</span>
+        </div>
+      ) : null}
+
+      {/* Authentic provider-unavailable or tile-error state */}
+      {status === 'error' || status === 'unavailable' ? (
+        <div
+          role="alert"
+          className="pointer-events-auto fixed inset-x-4 top-28 z-20 mx-auto max-w-[360px] rounded-2xl border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] p-4 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[13.5px] font-semibold">
+                {status === 'unavailable'
+                  ? 'Map Provider Unavailable'
+                  : 'Map Tile Loading Error'}
+              </h2>
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--clipmax-fg-muted)]">
+                {errorMessage ||
+                  'Unable to load geographic tiles from the configured provider.'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    styleSignatureRef.current = '';
+                    setRetryNonce((n) => n + 1);
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-3 py-1.5 text-xs font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  <span>Retry</span>
+                </button>
+                {overrideProvider !== 'open' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      styleSignatureRef.current = '';
+                      setOverrideProvider('open');
+                      setRetryNonce((n) => n + 1);
+                    }}
+                    className="inline-flex min-h-[36px] items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--clipmax-fg-muted)] transition-colors hover:bg-[var(--clipmax-surface-primary-hover)] hover:text-[var(--clipmax-fg-primary)]"
+                  >
+                    Use Open Provider
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

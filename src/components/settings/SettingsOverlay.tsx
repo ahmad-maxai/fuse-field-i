@@ -18,6 +18,7 @@ import {
   SessionSettingsScreen,
   StorageSettingsScreen,
   SyncSettingsScreen,
+  type MapSettingsScreenProps,
 } from './screens';
 import { SettingsDetailShell } from './shared';
 import { SettingsFooter } from './SettingsFooter';
@@ -27,6 +28,7 @@ import { SettingsMenu } from './SettingsMenu';
 export interface SettingsOverlayProps {
   originRect: OverlayOriginRect | null;
   onClose: () => void;
+  mapSettings: MapSettingsScreenProps;
 }
 
 const ALL_SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
@@ -38,7 +40,10 @@ function getDefaultSettingsOrigin(): OverlayOriginRect {
   return { top: 16, left: 16, width: 44, height: 44 };
 }
 
-function renderCategoryScreen(categoryId: SettingsCategoryId) {
+function renderCategoryScreen(
+  categoryId: SettingsCategoryId,
+  mapSettings: MapSettingsScreenProps,
+) {
   switch (categoryId) {
     case 'security-authentication':
       return <SecuritySettingsScreen />;
@@ -53,7 +58,7 @@ function renderCategoryScreen(categoryId: SettingsCategoryId) {
     case 'data-storage':
       return <StorageSettingsScreen />;
     case 'map-visualization':
-      return <MapSettingsScreen />;
+      return <MapSettingsScreen {...mapSettings} />;
     case 'connected-devices':
       return <DevicesSettingsScreen />;
     case 'about':
@@ -61,7 +66,11 @@ function renderCategoryScreen(categoryId: SettingsCategoryId) {
   }
 }
 
-export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
+export function SettingsOverlay({
+  originRect,
+  onClose,
+  mapSettings,
+}: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const listScrollTopRef = useRef(0);
   const [activeCategoryId, setActiveCategoryId] =
@@ -210,7 +219,7 @@ export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
                     category={activeCategory}
                     onBack={() => setActiveCategoryId(null)}
                   >
-                    {renderCategoryScreen(activeCategory.id)}
+                    {renderCategoryScreen(activeCategory.id, mapSettings)}
                   </SettingsDetailShell>
                 </motion.div>
               ) : (

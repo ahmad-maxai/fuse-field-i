@@ -3,12 +3,24 @@ export {
   ExplodedControl,
   type ExplodedControlProps,
 } from './ExplodedControl';
-export { MapCanvas } from './MapCanvas';
+export {
+  ExplodedLayersDrawer,
+  type ExplodedLayersDrawerProps,
+} from './ExplodedLayersDrawer';
+export {
+  ExplodedSpatialStack,
+  type ExplodedSpatialStackProps,
+} from './ExplodedSpatialStack';
+export {
+  MapAttribution,
+  type MapAttributionProps,
+} from './MapAttribution';
+export { MapCanvas, type MapCanvasProps } from './MapCanvas';
 export {
   MapControlSheet,
   type MapControlSheetProps,
 } from './MapControlSheet';
-export { MapScreen } from './MapScreen';
+export { MapScreen, type MapScreenProps } from './MapScreen';
 export {
   MapStyleSelector,
   type MapStyleSelectorProps,

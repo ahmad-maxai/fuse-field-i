@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
+import {
+  DEFAULT_MAP_CAMERA,
+  INITIAL_EXPLODED_LAYER_VISIBILITY,
+  type ExplodedLayerId,
+  type MapCameraState,
+  type MapStyleId,
+  type MapViewMode,
+} from './data/mapVisualConfig';
+import type { AttributionEntry } from './services/mapProvider';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
   applyUiThemeToDocument,
@@ -14,7 +23,56 @@ import { ProfileOverlay } from './components/profile';
 
 type ActiveOverlay = 'settings' | 'profile' | null;
 
+const MAP_PREFS_STORAGE_KEY = 'fieldi-map-prefs-v1';
+
+interface StoredMapPreferences {
+  rememberLastView: boolean;
+  defaultViewMode: MapViewMode;
+  selectedStyle: MapStyleId;
+  viewMode: MapViewMode;
+}
+
+function readInitialMapPreferences(): StoredMapPreferences {
+  const fallback: StoredMapPreferences = {
+    rememberLastView: true,
+    defaultViewMode: '2d',
+    selectedStyle: 'satellite',
+    viewMode: '2d',
+  };
+
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(MAP_PREFS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StoredMapPreferences>;
+    const rememberLastView =
+      typeof parsed.rememberLastView === 'boolean'
+        ? parsed.rememberLastView
+        : true;
+    const defaultViewMode: MapViewMode =
+      parsed.defaultViewMode === '3d' ? '3d' : '2d';
+    const selectedStyle: MapStyleId =
+      parsed.selectedStyle === 'heat' || parsed.selectedStyle === 'street'
+        ? parsed.selectedStyle
+        : 'satellite';
+    const lastViewMode: MapViewMode =
+      parsed.viewMode === '3d' ? '3d' : '2d';
+
+    return {
+      rememberLastView,
+      defaultViewMode,
+      selectedStyle: rememberLastView ? selectedStyle : 'satellite',
+      viewMode: rememberLastView ? lastViewMode : defaultViewMode,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 export default function App() {
+  const [initialMapPrefs] = useState<StoredMapPreferences>(
+    readInitialMapPreferences,
+  );
   const [activeDestination, setActiveDestination] =
     useState<PrimaryDestination>('map');
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
@@ -29,6 +87,34 @@ export default function App() {
     return initial;
   });
 
+  // Unified geographic map, style, view mode & Exploded Mode state
+  const [selectedDateId, setSelectedDateId] = useState<string>('today');
+  const [selectedStyle, setSelectedStyle] = useState<MapStyleId>(
+    initialMapPrefs.selectedStyle,
+  );
+  const [viewMode, setViewMode] = useState<MapViewMode>(
+    initialMapPrefs.viewMode,
+  );
+  const [rememberLastView, setRememberLastView] = useState<boolean>(
+    initialMapPrefs.rememberLastView,
+  );
+  const [defaultViewMode, setDefaultViewMode] = useState<MapViewMode>(
+    initialMapPrefs.defaultViewMode,
+  );
+  const [explodedOpen, setExplodedOpen] = useState<boolean>(false);
+  const [layerVisibility, setLayerVisibility] = useState<
+    Record<ExplodedLayerId, boolean>
+  >({ ...INITIAL_EXPLODED_LAYER_VISIBILITY });
+  const [focusedLayerId, setFocusedLayerId] =
+    useState<ExplodedLayerId | null>(null);
+  const [camera, setCamera] = useState<MapCameraState>(() => ({
+    ...DEFAULT_MAP_CAMERA,
+    pitch: initialMapPrefs.viewMode === '3d' ? 50 : 0,
+  }));
+  const [attributionItems, setAttributionItems] = useState<
+    readonly AttributionEntry[]
+  >([]);
+
   useEffect(() => {
     applyUiThemeToDocument(theme);
     try {
@@ -37,6 +123,34 @@ export default function App() {
       // Ignore storage failures in restricted preview contexts
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      const payload: StoredMapPreferences = {
+        rememberLastView,
+        defaultViewMode,
+        selectedStyle,
+        viewMode,
+      };
+      window.localStorage.setItem(
+        MAP_PREFS_STORAGE_KEY,
+        JSON.stringify(payload),
+      );
+    } catch {
+      // Ignore storage failures in restricted preview contexts
+    }
+  }, [rememberLastView, defaultViewMode, selectedStyle, viewMode]);
+
+  const handleToggleLayer = useCallback((layerId: ExplodedLayerId) => {
+    setLayerVisibility((prev) => ({
+      ...prev,
+      [layerId]: !prev[layerId],
+    }));
+  }, []);
+
+  const handleToggleExploded = useCallback(() => {
+    setExplodedOpen((prev) => !prev);
+  }, []);
 
   function handleToggleTheme() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -61,7 +175,17 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <main className="relative h-[100dvh] w-full overflow-hidden bg-[var(--clipmax-bg-main)] text-[var(--clipmax-fg-primary)]">
-        <MapCanvas />
+        <MapCanvas
+          selectedStyle={selectedStyle}
+          viewMode={viewMode}
+          explodedOpen={explodedOpen}
+          layerVisibility={layerVisibility}
+          focusedLayerId={focusedLayerId}
+          theme={theme}
+          camera={camera}
+          onCameraChange={setCamera}
+          onAttributionChange={setAttributionItems}
+        />
 
         {!controlsHidden ? (
           <>
@@ -75,6 +199,20 @@ export default function App() {
             <DestinationShellPanel
               activeDestination={activeDestination}
               onSelectDestination={setActiveDestination}
+              selectedDateId={selectedDateId}
+              onSelectDate={setSelectedDateId}
+              selectedStyle={selectedStyle}
+              onSelectStyle={setSelectedStyle}
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
+              explodedOpen={explodedOpen}
+              onToggleExploded={handleToggleExploded}
+              layerVisibility={layerVisibility}
+              onToggleLayer={handleToggleLayer}
+              focusedLayerId={focusedLayerId}
+              onFocusLayer={setFocusedLayerId}
+              camera={camera}
+              attributionItems={attributionItems}
             />
           </>
         ) : null}
@@ -89,6 +227,20 @@ export default function App() {
               key="settings-overlay"
               originRect={settingsOrigin}
               onClose={handleCloseOverlay}
+              mapSettings={{
+                selectedStyle,
+                onSelectStyle: setSelectedStyle,
+                viewMode,
+                onChangeViewMode: setViewMode,
+                explodedOpen,
+                onToggleExploded: setExplodedOpen,
+                layerVisibility,
+                onToggleLayer: handleToggleLayer,
+                rememberLastView,
+                onToggleRememberLastView: setRememberLastView,
+                defaultViewMode,
+                onChangeDefaultViewMode: setDefaultViewMode,
+              }}
             />
           ) : null}
           {activeOverlay === 'profile' ? (

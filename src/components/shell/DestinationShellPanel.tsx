@@ -1,18 +1,57 @@
 import { AnimatePresence, motion } from 'motion/react';
+import type {
+  ExplodedLayerId,
+  MapCameraState,
+  MapStyleId,
+  MapViewMode,
+} from '../../data/mapVisualConfig';
+import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
 import { Divider, FloatingSurface } from '../ui';
-import { MapScreen } from '../map';
+import {
+  ExplodedLayersDrawer,
+  MapAttribution,
+  MapScreen,
+} from '../map';
 import { SessionScreen } from '../session';
 import { BottomNavigation } from './BottomNavigation';
 
 export interface DestinationShellPanelProps {
   activeDestination: PrimaryDestination;
   onSelectDestination: (destination: PrimaryDestination) => void;
+  selectedDateId: string;
+  onSelectDate: (id: string) => void;
+  selectedStyle: MapStyleId;
+  onSelectStyle: (style: MapStyleId) => void;
+  viewMode: MapViewMode;
+  onChangeViewMode: (mode: MapViewMode) => void;
+  explodedOpen: boolean;
+  onToggleExploded: () => void;
+  layerVisibility: Record<ExplodedLayerId, boolean>;
+  onToggleLayer: (layerId: ExplodedLayerId) => void;
+  focusedLayerId: ExplodedLayerId | null;
+  onFocusLayer: (layerId: ExplodedLayerId | null) => void;
+  camera: MapCameraState;
+  attributionItems: readonly AttributionEntry[];
 }
 
 export function DestinationShellPanel({
   activeDestination,
   onSelectDestination,
+  selectedDateId,
+  onSelectDate,
+  selectedStyle,
+  onSelectStyle,
+  viewMode,
+  onChangeViewMode,
+  explodedOpen,
+  onToggleExploded,
+  layerVisibility,
+  onToggleLayer,
+  focusedLayerId,
+  onFocusLayer,
+  camera,
+  attributionItems,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
 
@@ -47,8 +86,37 @@ export function DestinationShellPanel({
         ) : null}
       </AnimatePresence>
 
-      {/* Bottom floating dock: continuous composition containing active view controls/sheet + locked BottomNavigation */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
+      {/* Bottom floating dock: attribution + exploded layer drawer + map controls/session + locked BottomNavigation */}
+      <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
+        {activeDestination === 'map' ? (
+          <>
+            <MapAttribution
+              camera={camera}
+              attributionItems={attributionItems}
+            />
+
+            <AnimatePresence initial={false}>
+              {explodedOpen ? (
+                <motion.div
+                  key="exploded-layers-drawer"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex w-full justify-center"
+                >
+                  <ExplodedLayersDrawer
+                    layerVisibility={layerVisibility}
+                    onToggleLayer={onToggleLayer}
+                    focusedLayerId={focusedLayerId}
+                    onFocusLayer={onFocusLayer}
+                  />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </>
+        ) : null}
+
         <FloatingSurface
           rounded="panel"
           className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[var(--clipmax-bg-floating-dock)] ${
@@ -66,7 +134,16 @@ export function DestinationShellPanel({
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               >
-                <MapScreen />
+                <MapScreen
+                  selectedDateId={selectedDateId}
+                  onSelectDate={onSelectDate}
+                  selectedStyle={selectedStyle}
+                  onSelectStyle={onSelectStyle}
+                  viewMode={viewMode}
+                  onChangeViewMode={onChangeViewMode}
+                  explodedSelected={explodedOpen}
+                  onToggleExploded={onToggleExploded}
+                />
               </motion.div>
             ) : null}
 
