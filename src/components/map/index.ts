@@ -3,7 +3,7 @@ export {
   ExplodedControl,
   type ExplodedControlProps,
 } from './ExplodedControl';
-export { MapCanvas, type MapCanvasProps } from './MapCanvas';
+export { MapCanvas } from './MapCanvas';
 export {
   MapControlSheet,
   type MapControlSheetProps,

@@ -10,7 +10,7 @@ export function SettingsMenu({ items, onSelectCategory }: SettingsMenuProps) {
   return (
     <nav
       aria-label="Settings categories"
-      className="clipmax-scroll min-h-0 flex-1 overflow-y-auto divide-y divide-[rgba(255,255,255,0.12)]"
+      className="clipmax-scroll min-h-0 flex-1 divide-y divide-[var(--clipmax-border-subtle)] overflow-y-auto"
     >
       {items.map((item) => (
         <SettingsMenuItem

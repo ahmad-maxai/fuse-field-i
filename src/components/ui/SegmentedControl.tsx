@@ -20,7 +20,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex items-center rounded-full bg-[#202124] p-1 border border-[rgba(255,255,255,0.12)]"
+      className="inline-flex items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-1"
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -30,10 +30,10 @@ export function SegmentedControl<T extends string>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`min-h-[36px] min-w-[44px] rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E8EAED] ${
+            className={`min-h-[36px] min-w-[44px] shrink-0 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
               selected
-                ? 'bg-[#3C4043] text-[#E8EAED]'
-                : 'bg-transparent text-[rgba(232,234,237,0.72)] hover:text-[#E8EAED]'
+                ? 'bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)]'
+                : 'bg-transparent text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
             }`}
           >
             {option.label}

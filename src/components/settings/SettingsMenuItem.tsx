@@ -30,20 +30,32 @@ const ICON_MAP: Record<SettingsIconKey, typeof Shield> = {
 
 export function SettingsMenuItem({ item, onSelect }: SettingsMenuItemProps) {
   const Icon = ICON_MAP[item.icon];
+  const hasDescription = Boolean(item.description);
 
   return (
     <button
       type="button"
       onClick={() => onSelect?.(item.id)}
-      className="flex min-h-[56px] w-full items-center gap-4 px-5 py-3.5 text-left text-[#E8EAED] transition-colors duration-150 hover:bg-[#3C4043]/60 active:bg-[#3C4043] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#E8EAED]"
+      className={`squircle-row flex w-full items-center gap-4 px-5 text-left text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] active:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+        hasDescription
+          ? 'min-h-[72px] py-3 min-[390px]:min-h-[76px]'
+          : 'min-h-[56px] py-3.5'
+      }`}
     >
       <Icon
-        className="h-5 w-5 shrink-0 text-[#E8EAED]"
+        className="h-5 w-5 shrink-0 text-[var(--clipmax-fg-primary)]"
         strokeWidth={1.8}
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 truncate text-[14px] min-[375px]:text-[15px] font-normal leading-snug text-[#E8EAED]">
-        {item.label}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[14px] font-medium leading-snug text-[var(--clipmax-fg-primary)] min-[375px]:text-[15px]">
+          {item.label}
+        </span>
+        {item.description ? (
+          <span className="text-[11.5px] font-normal leading-snug text-[var(--clipmax-fg-muted)] min-[375px]:text-[12px]">
+            {item.description}
+          </span>
+        ) : null}
       </span>
     </button>
   );

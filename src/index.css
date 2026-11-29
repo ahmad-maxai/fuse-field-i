@@ -1,19 +1,55 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="dark"] {
   --clipmax-bg-main: #202124;
   --clipmax-bg-floating: #303134;
+  --clipmax-bg-floating-dock: rgba(48, 49, 52, 0.95);
+  --clipmax-bg-floating-overlay: rgba(48, 49, 52, 0.97);
+  --clipmax-bg-main-translucent: rgba(32, 33, 36, 0.6);
   --clipmax-surface-primary: #3C4043;
+  --clipmax-surface-primary-soft: rgba(60, 64, 67, 0.45);
+  --clipmax-surface-primary-hover: rgba(60, 64, 67, 0.65);
   --clipmax-surface-secondary: #5F6368;
+  --clipmax-surface-secondary-soft: rgba(95, 99, 104, 0.65);
+  --clipmax-surface-secondary-hover: rgba(95, 99, 104, 0.8);
   --clipmax-fg-primary: #E8EAED;
   --clipmax-fg-muted: rgba(232, 234, 237, 0.72);
   --clipmax-fg-subtle: rgba(232, 234, 237, 0.54);
   --clipmax-border-subtle: rgba(255, 255, 255, 0.12);
+  --clipmax-border-control: rgba(255, 255, 255, 0.14);
+  --clipmax-border-strong: rgba(232, 234, 237, 0.75);
+  --clipmax-shadow-panel: 0 8px 22px rgba(0, 0, 0, 0.36);
+  --clipmax-shadow-floating: 0 6px 20px rgba(0, 0, 0, 0.36);
+  --clipmax-shadow-control: 0 4px 14px rgba(0, 0, 0, 0.3);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+}
+
+[data-theme="light"] {
+  --clipmax-bg-main: #F4F5F6;
+  --clipmax-bg-floating: #FFFFFF;
+  --clipmax-bg-floating-dock: rgba(255, 255, 255, 0.96);
+  --clipmax-bg-floating-overlay: rgba(255, 255, 255, 0.98);
+  --clipmax-bg-main-translucent: rgba(244, 245, 246, 0.9);
+  --clipmax-surface-primary: #E9ECEF;
+  --clipmax-surface-primary-soft: rgba(233, 236, 239, 0.72);
+  --clipmax-surface-primary-hover: rgba(233, 236, 239, 0.85);
+  --clipmax-surface-secondary: #DDE1E5;
+  --clipmax-surface-secondary-soft: rgba(221, 225, 229, 0.85);
+  --clipmax-surface-secondary-hover: rgba(221, 225, 229, 0.95);
+  --clipmax-fg-primary: #202124;
+  --clipmax-fg-muted: #5F6368;
+  --clipmax-fg-subtle: rgba(32, 33, 36, 0.62);
+  --clipmax-border-subtle: rgba(32, 33, 36, 0.12);
+  --clipmax-border-control: rgba(32, 33, 36, 0.16);
+  --clipmax-border-strong: rgba(32, 33, 36, 0.45);
+  --clipmax-shadow-panel: 0 8px 24px rgba(32, 33, 36, 0.16);
+  --clipmax-shadow-floating: 0 6px 20px rgba(32, 33, 36, 0.14);
+  --clipmax-shadow-control: 0 4px 14px rgba(32, 33, 36, 0.14);
 }
 
 html,
@@ -54,7 +90,7 @@ body,
 .clipmax-scroll {
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #5F6368 transparent;
+  scrollbar-color: var(--clipmax-surface-secondary) transparent;
 }
 
 .clipmax-scroll::-webkit-scrollbar {
@@ -66,16 +102,22 @@ body,
 }
 
 .clipmax-scroll::-webkit-scrollbar-thumb {
-  background-color: #5F6368;
+  background-color: var(--clipmax-surface-secondary);
   border-radius: 9999px;
 }
 
+/* Circular controls must stay strictly circular (never apply corner-shape: squircle) */
+.circle-control {
+  border-radius: 50%;
+}
+
+/* Rectangular surfaces use smooth squircles with rounded fallbacks */
 .squircle-panel {
   border-radius: 28px;
 }
 
-.squircle-circle {
-  border-radius: 9999px;
+.squircle-card {
+  border-radius: 16px;
 }
 
 .squircle-row {
@@ -93,20 +135,19 @@ body,
     border-radius: 40px;
   }
 
-  .squircle-circle {
+  .squircle-card {
     corner-shape: squircle;
-    border-radius: 9999px;
+    border-radius: 22px;
   }
 
   .squircle-row {
     corner-shape: squircle;
-    border-radius: 14px;
+    border-radius: 18px;
   }
 
   .squircle-footer {
     corner-shape: squircle;
-    border-top-left-radius: 20px;
-    border-top-right-radius: 20px;
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
   }
 }
-

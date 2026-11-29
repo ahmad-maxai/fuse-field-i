@@ -41,12 +41,15 @@ export function DateSelector({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2 min-[412px]:gap-1.5 min-[412px]:px-2.5 py-1.5 text-xs font-medium text-[#E8EAED] whitespace-nowrap transition-colors duration-150 hover:bg-[#5F6368]/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E8EAED]"
+        className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2 py-1.5 text-xs font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] min-[412px]:gap-1.5 min-[412px]:px-2.5"
       >
-        <Calendar className="h-3.5 w-3.5 shrink-0 text-[#E8EAED]" strokeWidth={1.9} />
+        <Calendar
+          className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-primary)]"
+          strokeWidth={1.9}
+        />
         <span className="max-w-[72px] truncate">{selectedOption.label}</span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[rgba(232,234,237,0.8)] transition-transform duration-150 ${
+          className={`h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)] transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
           strokeWidth={2}
@@ -57,7 +60,7 @@ export function DateSelector({
         <div
           role="listbox"
           aria-label="Select date filter"
-          className="absolute bottom-full left-0 z-40 mb-2 min-w-[136px] rounded-2xl border border-[rgba(255,255,255,0.12)] bg-[#303134] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          className="squircle-card absolute bottom-full left-0 z-40 mb-2 min-w-[136px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] p-1 shadow-[var(--clipmax-shadow-panel)]"
         >
           {MAP_DATE_OPTIONS.map((option) => {
             const selected = option.id === selectedOption.id;
@@ -71,10 +74,10 @@ export function DateSelector({
                   onSelectDate(option.id);
                   setOpen(false);
                 }}
-                className={`flex w-full min-h-[38px] items-center rounded-xl px-3 py-1.5 text-left text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`squircle-row flex min-h-[38px] w-full items-center px-3 py-1.5 text-left text-xs font-medium whitespace-nowrap transition-colors ${
                   selected
-                    ? 'bg-[#3C4043] text-[#E8EAED]'
-                    : 'text-[rgba(232,234,237,0.78)] hover:bg-[#3C4043]/60 hover:text-[#E8EAED]'
+                    ? 'bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)]'
+                    : 'text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary-hover)] hover:text-[var(--clipmax-fg-primary)]'
                 }`}
               >
                 {option.label}

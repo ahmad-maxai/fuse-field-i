@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
+import {
+  applyUiThemeToDocument,
+  readStoredUiTheme,
+  UI_THEME_STORAGE_KEY,
+  type UiTheme,
+} from './theme/tokens';
 import { MapCanvas, MapTopControls } from './components/map';
 import { DestinationShellPanel } from './components/shell/DestinationShellPanel';
 import { SettingsOverlay } from './components/settings';
 import { ProfileOverlay } from './components/profile';
-
-const THEME_STORAGE_KEY = 'fuse-field-i:canvas-dim';
 
 type ActiveOverlay = 'settings' | 'profile' | null;
 
@@ -19,21 +23,24 @@ export default function App() {
     useState<OverlayOriginRect | null>(null);
   const [profileOrigin, setProfileOrigin] =
     useState<OverlayOriginRect | null>(null);
-  const [dimmedCanvas, setDimmedCanvas] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(THEME_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
+  const [theme, setTheme] = useState<UiTheme>(() => {
+    const initial = readStoredUiTheme();
+    applyUiThemeToDocument(initial);
+    return initial;
   });
 
   useEffect(() => {
+    applyUiThemeToDocument(theme);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, String(dimmedCanvas));
+      window.localStorage.setItem(UI_THEME_STORAGE_KEY, theme);
     } catch {
       // Ignore storage failures in restricted preview contexts
     }
-  }, [dimmedCanvas]);
+  }, [theme]);
+
+  function handleToggleTheme() {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }
 
   function handleOpenSettings(origin: OverlayOriginRect) {
     setSettingsOrigin(origin);
@@ -53,14 +60,14 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative h-[100dvh] w-full overflow-hidden bg-[#202124] text-[#E8EAED]">
-        <MapCanvas dimmed={dimmedCanvas} />
+      <main className="relative h-[100dvh] w-full overflow-hidden bg-[var(--clipmax-bg-main)] text-[var(--clipmax-fg-primary)]">
+        <MapCanvas />
 
         {!controlsHidden ? (
           <>
             <MapTopControls
-              dimmedCanvas={dimmedCanvas}
-              onToggleBrightness={() => setDimmedCanvas((prev) => !prev)}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               onOpenSettings={handleOpenSettings}
               onOpenProfile={handleOpenProfile}
             />

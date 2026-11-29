@@ -15,14 +15,14 @@ export function ViewModeSelector({
   onChangeViewMode,
 }: ViewModeSelectorProps) {
   return (
-    <div className="flex flex-col gap-1 shrink-0">
-      <span className="text-[11px] font-medium leading-none text-[rgba(232,234,237,0.84)] whitespace-nowrap">
+    <div className="flex shrink-0 flex-col gap-1">
+      <span className="text-[11px] font-medium leading-none whitespace-nowrap text-[var(--clipmax-fg-muted)]">
         View
       </span>
       <div
         role="group"
         aria-label="View mode"
-        className="inline-flex h-[32px] items-center rounded-full border border-[rgba(255,255,255,0.12)] bg-[#202124] p-0.5"
+        className="inline-flex h-[32px] items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-0.5"
       >
         {VIEW_MODES.map((mode) => {
           const isSelected = viewMode === mode.value;
@@ -32,10 +32,10 @@ export function ViewModeSelector({
               type="button"
               aria-pressed={isSelected}
               onClick={() => onChangeViewMode(mode.value)}
-              className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E8EAED] ${
+              className={`min-h-[26px] rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                 isSelected
-                  ? 'bg-[#3C4043] text-[#E8EAED]'
-                  : 'bg-transparent text-[rgba(232,234,237,0.72)] hover:text-[#E8EAED]'
+                  ? 'bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)]'
+                  : 'bg-transparent text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
               }`}
             >
               {mode.label}

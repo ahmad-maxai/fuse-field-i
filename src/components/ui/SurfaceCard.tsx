@@ -11,10 +11,13 @@ export function SurfaceCard({
   className = '',
   ...rest
 }: SurfaceCardProps) {
-  const toneClass = tone === 'secondary' ? 'bg-[#5F6368]' : 'bg-[#3C4043]';
+  const toneClass =
+    tone === 'secondary'
+      ? 'bg-[var(--clipmax-surface-secondary)]'
+      : 'bg-[var(--clipmax-surface-primary)]';
   return (
     <div
-      className={`${toneClass} rounded-2xl border border-[rgba(255,255,255,0.12)] px-4 py-3 text-[#E8EAED] ${className}`}
+      className={`${toneClass} squircle-card border border-[var(--clipmax-border-subtle)] px-4 py-3 text-[var(--clipmax-fg-primary)] ${className}`}
       {...rest}
     >
       {children}

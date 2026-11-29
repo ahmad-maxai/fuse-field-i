@@ -11,7 +11,7 @@ export function SessionActionButton({
     <button
       type="button"
       onClick={onPress}
-      className="inline-flex min-h-[34px] items-center justify-center rounded-full border border-[rgba(255,255,255,0.12)] bg-[#202124] px-3.5 py-1 text-xs font-medium text-[#E8EAED] whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#5F6368]/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E8EAED]"
+      className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] px-3.5 py-1 text-xs font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
     >
       {label}
     </button>

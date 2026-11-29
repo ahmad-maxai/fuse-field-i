@@ -8,11 +8,12 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 }
 
 const SURFACE_STYLES = {
-  transparent: 'bg-transparent hover:bg-[#3C4043]/70 active:bg-[#5F6368]/60',
+  transparent:
+    'bg-transparent hover:bg-[var(--clipmax-surface-primary-hover)] active:bg-[var(--clipmax-surface-secondary-soft)]',
   floating:
-    'bg-[#303134] border border-[rgba(255,255,255,0.12)] shadow-[0_4px_14px_rgba(0,0,0,0.32)] hover:bg-[#3C4043] active:bg-[#5F6368]',
+    'bg-[var(--clipmax-bg-floating)] border border-[var(--clipmax-border-subtle)] shadow-[var(--clipmax-shadow-control)] hover:bg-[var(--clipmax-surface-primary)] active:bg-[var(--clipmax-surface-secondary)]',
   primary:
-    'bg-[#3C4043] border border-[rgba(255,255,255,0.12)] hover:bg-[#5F6368]',
+    'bg-[var(--clipmax-surface-primary)] border border-[var(--clipmax-border-subtle)] hover:bg-[var(--clipmax-surface-secondary)]',
 } as const;
 
 const SIZE_STYLES = {
@@ -33,7 +34,7 @@ export function IconButton({
     <button
       type={type}
       aria-label={label}
-      className={`inline-flex items-center justify-center rounded-full text-[#E8EAED] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED] disabled:opacity-50 ${SURFACE_STYLES[surface]} ${SIZE_STYLES[size]} ${className}`}
+      className={`circle-control inline-flex items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:opacity-50 ${SURFACE_STYLES[surface]} ${SIZE_STYLES[size]} ${className}`}
       {...rest}
     >
       {children}

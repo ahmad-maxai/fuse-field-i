@@ -10,9 +10,12 @@ export function StartSessionButton({ onPress }: StartSessionButtonProps) {
       <button
         type="button"
         onClick={onPress}
-        className="inline-flex min-h-[44px] w-full max-w-[276px] items-center justify-center gap-2 rounded-full border border-[#E8EAED]/75 bg-[#202124]/60 px-5 py-2.5 text-[15px] font-medium text-[#E8EAED] whitespace-nowrap transition-colors duration-150 hover:bg-[#3C4043]/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+        className="inline-flex min-h-[44px] w-full max-w-[276px] items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-main-translucent)] px-5 py-2.5 text-[15px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
       >
-        <Plus className="h-4 w-4 shrink-0 text-[#E8EAED]" strokeWidth={2} />
+        <Plus
+          className="h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
+          strokeWidth={2}
+        />
         <span>Start New Session</span>
       </button>
     </div>

@@ -35,8 +35,7 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
   const {
     targetRect: cardTargetRect,
     originRect: resolvedOrigin,
-    originRadius,
-    targetRadius,
+    flipFromOrigin,
     shouldReduceMotion,
   } = useOriginOverlayTransition(
     cardSlotRef,
@@ -79,6 +78,13 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  const closeExitOffsetX = closeTargetRect
+    ? (resolvedOrigin.left +
+        resolvedOrigin.width / 2 -
+        (closeTargetRect.left + closeTargetRect.width / 2)) *
+      0.24
+    : 0;
+
   return (
     <div
       role="dialog"
@@ -98,37 +104,36 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
         className="pointer-events-none invisible h-[60px] w-[60px] shrink-0"
       />
 
-      {cardTargetRect ? (
+      {cardTargetRect && flipFromOrigin ? (
         <motion.div
+          style={{
+            top: cardTargetRect.top,
+            left: cardTargetRect.left,
+            width: cardTargetRect.width,
+            height: cardTargetRect.height,
+            transformOrigin: 'center center',
+            willChange: 'transform, opacity',
+          }}
           initial={
             shouldReduceMotion
-              ? {
-                  x: cardTargetRect.left,
-                  y: cardTargetRect.top,
-                  width: cardTargetRect.width,
-                  height: cardTargetRect.height,
-                  borderRadius: targetRadius,
-                  opacity: 0,
-                }
+              ? { x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 0 }
               : {
-                  x: resolvedOrigin.left,
-                  y: resolvedOrigin.top,
-                  width: resolvedOrigin.width,
-                  height: resolvedOrigin.height,
-                  borderRadius: originRadius,
-                  opacity: 0.92,
+                  x: flipFromOrigin.x,
+                  y: flipFromOrigin.y,
+                  scaleX: flipFromOrigin.scaleX,
+                  scaleY: flipFromOrigin.scaleY,
+                  opacity: 0.9,
                 }
           }
           animate={{
-            x: cardTargetRect.left,
-            y: cardTargetRect.top,
-            width: cardTargetRect.width,
-            height: cardTargetRect.height,
-            borderRadius: targetRadius,
+            x: 0,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
             opacity: 1,
             transition: shouldReduceMotion
               ? { duration: 0.14, ease: 'easeOut' }
-              : { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+              : { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
           }}
           exit={
             shouldReduceMotion
@@ -137,44 +142,41 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
                   transition: { duration: 0.12, ease: 'easeIn' },
                 }
               : {
-                  x: resolvedOrigin.left,
-                  y: resolvedOrigin.top,
-                  width: resolvedOrigin.width,
-                  height: resolvedOrigin.height,
-                  borderRadius: originRadius,
+                  x: flipFromOrigin.x,
+                  y: flipFromOrigin.y,
+                  scaleX: flipFromOrigin.scaleX,
+                  scaleY: flipFromOrigin.scaleY,
                   opacity: [1, 1, 0],
                   transition: {
-                    duration: 0.24,
+                    duration: 0.21,
                     ease: [0.32, 0, 0.2, 1],
                     opacity: {
-                      duration: 0.24,
+                      duration: 0.21,
                       times: [0, 0.72, 1],
                       ease: 'linear',
                     },
                   },
                 }
           }
-          className="squircle-panel fixed top-0 left-0 flex flex-col overflow-hidden border border-[rgba(255,255,255,0.12)] bg-[#303134]/[0.97] text-[#E8EAED] shadow-[0_10px_28px_rgba(0,0,0,0.42)]"
+          className="squircle-panel fixed flex flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
         >
           <motion.div
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
+            style={{ willChange: 'opacity' }}
+            initial={{ opacity: 0 }}
             animate={{
               opacity: 1,
-              scale: 1,
               transition: shouldReduceMotion
                 ? { duration: 0.12 }
-                : { duration: 0.18, delay: 0.08, ease: [0.22, 1, 0.36, 1] },
+                : { duration: 0.14, delay: 0.06, ease: 'easeOut' },
             }}
             exit={{
               opacity: 0,
-              scale: shouldReduceMotion ? 1 : 0.97,
-              transition: { duration: 0.11, ease: [0.4, 0, 1, 1] },
+              transition: {
+                duration: shouldReduceMotion ? 0.1 : 0.08,
+                ease: 'easeIn',
+              },
             }}
-            style={{
-              width: Math.max(0, cardTargetRect.width - 2),
-              height: Math.max(0, cardTargetRect.height - 2),
-            }}
-            className="flex flex-col overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <div className="clipmax-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6 min-[390px]:px-6">
               <div className="flex min-h-full flex-col justify-between gap-5">
@@ -200,35 +202,33 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
         </motion.div>
       ) : null}
 
-      {/* Detached 60dp circular squircle close button outside the scrolling card */}
+      {/* Detached 60dp strictly circular close button outside the scrolling card */}
       {closeTargetRect ? (
         <motion.button
           type="button"
           aria-label="Close Profile"
           onClick={onClose}
+          style={{
+            top: closeTargetRect.top,
+            left: closeTargetRect.left,
+            width: 60,
+            height: 60,
+            willChange: 'transform, opacity',
+          }}
           initial={
             shouldReduceMotion
-              ? {
-                  x: closeTargetRect.left,
-                  y: closeTargetRect.top,
-                  scale: 1,
-                  opacity: 0,
-                }
-              : {
-                  x: closeTargetRect.left,
-                  y: closeTargetRect.top - 18,
-                  scale: 0.72,
-                  opacity: 0,
-                }
+              ? { opacity: 0, x: 0, y: 0, scale: 1, rotate: 0 }
+              : { opacity: 0, x: 0, y: -12, scale: 0.86, rotate: -12 }
           }
           animate={{
-            x: closeTargetRect.left,
-            y: closeTargetRect.top,
-            scale: 1,
             opacity: 1,
+            x: 0,
+            y: 0,
+            scale: 1,
+            rotate: 0,
             transition: shouldReduceMotion
               ? { duration: 0.14, ease: 'easeOut' }
-              : { duration: 0.22, delay: 0.08, ease: [0.22, 1, 0.36, 1] },
+              : { duration: 0.22, delay: 0.06, ease: [0.22, 1, 0.36, 1] },
           }}
           exit={
             shouldReduceMotion
@@ -237,16 +237,20 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
                   transition: { duration: 0.12, ease: 'easeIn' },
                 }
               : {
-                  x: closeTargetRect.left,
-                  y: closeTargetRect.top - 28,
-                  scale: 0.65,
                   opacity: 0,
-                  transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+                  x: closeExitOffsetX,
+                  y: -36,
+                  scale: 0.72,
+                  rotate: 15,
+                  transition: { duration: 0.17, ease: [0.32, 0, 0.2, 1] },
                 }
           }
-          className="squircle-circle fixed top-0 left-0 flex h-[60px] w-[60px] items-center justify-center border border-[rgba(255,255,255,0.14)] bg-[#3C4043] text-[#E8EAED] shadow-[0_6px_18px_rgba(0,0,0,0.34)] transition-colors duration-150 hover:bg-[#5F6368] active:bg-[#5F6368]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+          className="circle-control fixed flex h-[60px] w-[60px] items-center justify-center border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] active:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
         >
-          <X className="h-6 w-6 text-[#E8EAED]" strokeWidth={2} />
+          <X
+            className="h-6 w-6 text-[var(--clipmax-fg-primary)]"
+            strokeWidth={2}
+          />
         </motion.button>
       ) : null}
     </div>

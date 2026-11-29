@@ -34,10 +34,10 @@ export function BottomNavigation({
             type="button"
             aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelectDestination(item.id)}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#E8EAED] ${
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
               isActive
-                ? 'bg-[#3C4043] text-[#E8EAED]'
-                : 'bg-transparent text-[rgba(232,234,237,0.72)] hover:text-[#E8EAED]'
+                ? 'bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)]'
+                : 'bg-transparent text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
             }`}
           >
             {item.id === 'map' && isActive ? (
@@ -48,9 +48,14 @@ export function BottomNavigation({
               >
                 <path
                   d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"
-                  fill="#E8EAED"
+                  fill="var(--clipmax-fg-primary)"
                 />
-                <circle cx="12" cy="9" r="2.5" fill="#3C4043" />
+                <circle
+                  cx="12"
+                  cy="9"
+                  r="2.5"
+                  fill="var(--clipmax-surface-primary)"
+                />
               </svg>
             ) : item.id === 'session' && isActive ? (
               <svg
@@ -58,10 +63,15 @@ export function BottomNavigation({
                 className="h-5 w-5 shrink-0"
                 aria-hidden="true"
               >
-                <circle cx="12" cy="12" r="9.5" fill="#E8EAED" />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9.5"
+                  fill="var(--clipmax-fg-primary)"
+                />
                 <path
                   d="M12 7v5l3.25 1.95"
-                  stroke="#3C4043"
+                  stroke="var(--clipmax-surface-primary)"
                   strokeWidth="2.1"
                   strokeLinecap="round"
                   strokeLinejoin="round"

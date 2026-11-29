@@ -8,13 +8,13 @@ export interface FloatingSurfaceProps extends HTMLAttributes<HTMLDivElement> {
 
 const ROUNDED_MAP = {
   pill: 'rounded-full',
-  panel: 'rounded-[26px]',
-  card: 'rounded-2xl',
+  panel: 'squircle-panel',
+  card: 'squircle-card',
 } as const;
 
 const SURFACE_MAP = {
-  base: 'bg-[#303134]',
-  raised: 'bg-[#3C4043]',
+  base: 'bg-[var(--clipmax-bg-floating)]',
+  raised: 'bg-[var(--clipmax-surface-primary)]',
 } as const;
 
 export function FloatingSurface({
@@ -26,7 +26,7 @@ export function FloatingSurface({
 }: FloatingSurfaceProps) {
   return (
     <div
-      className={`${SURFACE_MAP[elevation]} ${ROUNDED_MAP[rounded]} border border-[rgba(255,255,255,0.12)] text-[#E8EAED] shadow-[0_6px_20px_rgba(0,0,0,0.36)] ${className}`}
+      className={`${SURFACE_MAP[elevation]} ${ROUNDED_MAP[rounded]} border border-[var(--clipmax-border-subtle)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-floating)] ${className}`}
       {...rest}
     >
       {children}

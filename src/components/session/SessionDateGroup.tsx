@@ -10,7 +10,7 @@ export function SessionDateGroup({ group }: SessionDateGroupProps) {
     <section aria-labelledby={`session-group-${group.id}`} className="flex flex-col gap-2.5">
       <h2
         id={`session-group-${group.id}`}
-        className="text-[16px] font-medium leading-tight text-[#E8EAED]"
+        className="text-[16px] font-medium leading-tight text-[var(--clipmax-fg-primary)]"
       >
         {group.label}
       </h2>

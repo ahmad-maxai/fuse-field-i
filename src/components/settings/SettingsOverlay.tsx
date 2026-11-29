@@ -21,17 +21,8 @@ function getDefaultSettingsOrigin(): OverlayOriginRect {
 
 export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
-  const {
-    targetRect,
-    originRect: resolvedOrigin,
-    originRadius,
-    targetRadius,
-    shouldReduceMotion,
-  } = useOriginOverlayTransition(
-    slotRef,
-    originRect,
-    getDefaultSettingsOrigin,
-  );
+  const { targetRect, flipFromOrigin, shouldReduceMotion } =
+    useOriginOverlayTransition(slotRef, originRect, getDefaultSettingsOrigin);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -58,37 +49,36 @@ export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
         className="pointer-events-none invisible h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-32px)] w-full max-w-[440px]"
       />
 
-      {targetRect ? (
+      {targetRect && flipFromOrigin ? (
         <motion.div
+          style={{
+            top: targetRect.top,
+            left: targetRect.left,
+            width: targetRect.width,
+            height: targetRect.height,
+            transformOrigin: 'center center',
+            willChange: 'transform, opacity',
+          }}
           initial={
             shouldReduceMotion
-              ? {
-                  x: targetRect.left,
-                  y: targetRect.top,
-                  width: targetRect.width,
-                  height: targetRect.height,
-                  borderRadius: targetRadius,
-                  opacity: 0,
-                }
+              ? { x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 0 }
               : {
-                  x: resolvedOrigin.left,
-                  y: resolvedOrigin.top,
-                  width: resolvedOrigin.width,
-                  height: resolvedOrigin.height,
-                  borderRadius: originRadius,
-                  opacity: 0.92,
+                  x: flipFromOrigin.x,
+                  y: flipFromOrigin.y,
+                  scaleX: flipFromOrigin.scaleX,
+                  scaleY: flipFromOrigin.scaleY,
+                  opacity: 0.9,
                 }
           }
           animate={{
-            x: targetRect.left,
-            y: targetRect.top,
-            width: targetRect.width,
-            height: targetRect.height,
-            borderRadius: targetRadius,
+            x: 0,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
             opacity: 1,
             transition: shouldReduceMotion
               ? { duration: 0.14, ease: 'easeOut' }
-              : { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+              : { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
           }}
           exit={
             shouldReduceMotion
@@ -97,44 +87,41 @@ export function SettingsOverlay({ originRect, onClose }: SettingsOverlayProps) {
                   transition: { duration: 0.12, ease: 'easeIn' },
                 }
               : {
-                  x: resolvedOrigin.left,
-                  y: resolvedOrigin.top,
-                  width: resolvedOrigin.width,
-                  height: resolvedOrigin.height,
-                  borderRadius: originRadius,
+                  x: flipFromOrigin.x,
+                  y: flipFromOrigin.y,
+                  scaleX: flipFromOrigin.scaleX,
+                  scaleY: flipFromOrigin.scaleY,
                   opacity: [1, 1, 0],
                   transition: {
-                    duration: 0.24,
+                    duration: 0.21,
                     ease: [0.32, 0, 0.2, 1],
                     opacity: {
-                      duration: 0.24,
+                      duration: 0.21,
                       times: [0, 0.72, 1],
                       ease: 'linear',
                     },
                   },
                 }
           }
-          className="squircle-panel fixed top-0 left-0 flex flex-col overflow-hidden border border-[rgba(255,255,255,0.12)] bg-[#303134]/[0.97] text-[#E8EAED] shadow-[0_10px_28px_rgba(0,0,0,0.42)]"
+          className="squircle-panel fixed flex flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
         >
           <motion.div
-            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
+            style={{ willChange: 'opacity' }}
+            initial={{ opacity: 0 }}
             animate={{
               opacity: 1,
-              scale: 1,
               transition: shouldReduceMotion
                 ? { duration: 0.12 }
-                : { duration: 0.18, delay: 0.08, ease: [0.22, 1, 0.36, 1] },
+                : { duration: 0.14, delay: 0.06, ease: 'easeOut' },
             }}
             exit={{
               opacity: 0,
-              scale: shouldReduceMotion ? 1 : 0.97,
-              transition: { duration: 0.11, ease: [0.4, 0, 1, 1] },
+              transition: {
+                duration: shouldReduceMotion ? 0.1 : 0.08,
+                ease: 'easeIn',
+              },
             }}
-            style={{
-              width: Math.max(0, targetRect.width - 2),
-              height: Math.max(0, targetRect.height - 2),
-            }}
-            className="flex flex-col overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <SettingsHeader onClose={onClose} />
             <SettingsMenu items={SETTINGS_SCROLLABLE_CATEGORIES} />

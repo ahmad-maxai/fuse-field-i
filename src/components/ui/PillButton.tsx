@@ -10,11 +10,11 @@ export interface PillButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 
 const VARIANT_STYLES = {
   primary:
-    'bg-[#3C4043] text-[#E8EAED] border border-[rgba(255,255,255,0.12)] hover:bg-[#5F6368]',
+    'bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] border border-[var(--clipmax-border-subtle)] hover:bg-[var(--clipmax-surface-secondary)]',
   secondary:
-    'bg-[#5F6368] text-[#E8EAED] border border-[rgba(255,255,255,0.12)] hover:bg-[#5F6368]/85',
+    'bg-[var(--clipmax-surface-secondary)] text-[var(--clipmax-fg-primary)] border border-[var(--clipmax-border-subtle)] hover:bg-[var(--clipmax-surface-secondary-hover)]',
   outlineLight:
-    'bg-transparent text-[#E8EAED] border border-[#E8EAED] hover:bg-[#3C4043]/60',
+    'bg-transparent text-[var(--clipmax-fg-primary)] border border-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-primary-hover)]',
 } as const;
 
 export function PillButton({
@@ -30,7 +30,7 @@ export function PillButton({
   return (
     <button
       type={type}
-      className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED] disabled:opacity-50 ${VARIANT_STYLES[variant]} ${fullWidth ? 'w-full' : ''} ${className}`}
+      className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:opacity-50 ${VARIANT_STYLES[variant]} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...rest}
     >
       {leadingIcon ? <span className="inline-flex shrink-0">{leadingIcon}</span> : null}

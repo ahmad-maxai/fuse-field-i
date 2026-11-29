@@ -46,8 +46,8 @@ export function MapStyleSelector({
   onSelectStyle,
 }: MapStyleSelectorProps) {
   return (
-    <div className="flex flex-col gap-1 shrink-0">
-      <span className="text-[11px] font-medium leading-none text-[rgba(232,234,237,0.84)] whitespace-nowrap">
+    <div className="flex shrink-0 flex-col gap-1">
+      <span className="text-[11px] font-medium leading-none whitespace-nowrap text-[var(--clipmax-fg-muted)]">
         Map Styles
       </span>
       <div
@@ -64,10 +64,10 @@ export function MapStyleSelector({
               aria-label={option.label}
               aria-pressed={isSelected}
               onClick={() => onSelectStyle(option.id)}
-              className={`relative h-[17px] w-[22px] min-[412px]:h-[21px] min-[412px]:w-[28px] overflow-hidden rounded-[5px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED] ${
+              className={`relative h-[17px] w-[22px] overflow-hidden rounded-[5px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] min-[412px]:h-[21px] min-[412px]:w-[28px] ${
                 isSelected
-                  ? 'ring-2 ring-[#E8EAED] border border-[#202124]'
-                  : 'border border-[rgba(255,255,255,0.18)] opacity-85 hover:opacity-100'
+                  ? 'border border-[var(--clipmax-bg-main)] ring-2 ring-[var(--clipmax-fg-primary)]'
+                  : 'border border-[var(--clipmax-border-subtle)] opacity-85 hover:opacity-100'
               }`}
             >
               <StyleThumbnailGraphic styleId={option.id} />

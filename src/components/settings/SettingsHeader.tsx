@@ -12,12 +12,15 @@ export function SettingsHeader({ onClose }: SettingsHeaderProps) {
         surface="primary"
         label="Close Settings"
         onClick={onClose}
-        className="squircle-circle h-11 w-11 min-h-[44px] min-w-[44px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043]"
+        className="circle-control h-11 w-11 min-h-[44px] min-w-[44px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)]"
       >
-        <ArrowLeft className="h-5 w-5 text-[#E8EAED]" strokeWidth={2} />
+        <ArrowLeft
+          className="h-5 w-5 text-[var(--clipmax-fg-primary)]"
+          strokeWidth={2}
+        />
       </IconButton>
 
-      <h1 className="truncate text-center text-[18px] font-semibold leading-tight text-[#E8EAED]">
+      <h1 className="truncate text-center text-[18px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
         Settings
       </h1>
 

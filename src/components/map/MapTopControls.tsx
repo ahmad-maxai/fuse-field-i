@@ -1,10 +1,11 @@
+import { CircleUserRound, Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import type { UiTheme } from '../../theme/tokens';
 import type { OverlayOriginRect } from '../../types/navigation';
-import { CircleUserRound, SlidersHorizontal, Sun } from 'lucide-react';
 import { FloatingSurface, IconButton } from '../ui';
 
 export interface MapTopControlsProps {
-  dimmedCanvas: boolean;
-  onToggleBrightness: () => void;
+  theme: UiTheme;
+  onToggleTheme: () => void;
   onOpenSettings: (origin: OverlayOriginRect) => void;
   onOpenProfile: (origin: OverlayOriginRect) => void;
 }
@@ -20,18 +21,20 @@ function toOriginRect(element: HTMLElement): OverlayOriginRect {
 }
 
 export function MapTopControls({
-  dimmedCanvas,
-  onToggleBrightness,
+  theme,
+  onToggleTheme,
   onOpenSettings,
   onOpenProfile,
 }: MapTopControlsProps) {
+  const isLight = theme === 'light';
+
   return (
     <>
       {/* Top-left vertical rounded floating container */}
       <div className="fixed z-20 safe-top-offset safe-left-offset">
         <FloatingSurface
           rounded="pill"
-          className="flex flex-col items-center gap-0.5 p-1 bg-[#303134]/95"
+          className="flex flex-col items-center gap-0.5 bg-[var(--clipmax-bg-floating-dock)] p-1"
         >
           <IconButton
             surface="transparent"
@@ -42,12 +45,15 @@ export function MapTopControls({
           </IconButton>
           <IconButton
             surface="transparent"
-            label="Toggle map brightness"
-            aria-pressed={dimmedCanvas}
-            onClick={onToggleBrightness}
-            className={dimmedCanvas ? 'bg-[#3C4043]' : ''}
+            label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
+            aria-pressed={isLight}
+            onClick={onToggleTheme}
           >
-            <Sun className="h-[19px] w-[19px]" strokeWidth={1.9} />
+            {isLight ? (
+              <Moon className="h-[19px] w-[19px]" strokeWidth={1.9} />
+            ) : (
+              <Sun className="h-[19px] w-[19px]" strokeWidth={1.9} />
+            )}
           </IconButton>
         </FloatingSurface>
       </div>
@@ -59,9 +65,12 @@ export function MapTopControls({
           size="lg"
           label="Open Profile"
           onClick={(event) => onOpenProfile(toOriginRect(event.currentTarget))}
-          className="bg-[#303134]/95"
+          className="bg-[var(--clipmax-bg-floating-dock)]"
         >
-          <CircleUserRound className="h-8 w-8 text-[#E8EAED]" strokeWidth={1.5} />
+          <CircleUserRound
+            className="h-8 w-8 text-[var(--clipmax-fg-primary)]"
+            strokeWidth={1.5}
+          />
         </IconButton>
       </div>
     </>

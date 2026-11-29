@@ -3,23 +3,18 @@ import type { RefObject } from 'react';
 import { useReducedMotion } from 'motion/react';
 import type { OverlayOriginRect } from '../types/navigation';
 
+export interface OriginFlipTransform {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+}
+
 export interface MeasuredOverlayGeometry {
   targetRect: OverlayOriginRect | null;
   originRect: OverlayOriginRect;
-  originRadius: number;
-  targetRadius: number;
+  flipFromOrigin: OriginFlipTransform | null;
   shouldReduceMotion: boolean;
-}
-
-function getTargetPanelRadius(): number {
-  if (
-    typeof CSS !== 'undefined' &&
-    typeof CSS.supports === 'function' &&
-    CSS.supports('corner-shape', 'squircle')
-  ) {
-    return 40;
-  }
-  return 28;
 }
 
 export function useOriginOverlayTransition(
@@ -32,7 +27,6 @@ export function useOriginOverlayTransition(
   const [resolvedOrigin] = useState<OverlayOriginRect>(
     () => capturedOrigin ?? getFallbackOrigin(),
   );
-  const [targetRadius] = useState<number>(() => getTargetPanelRadius());
 
   const measureSlot = useCallback(() => {
     const node = slotRef.current;
@@ -59,13 +53,31 @@ export function useOriginOverlayTransition(
     };
   }, [measureSlot]);
 
-  const originRadius = Math.min(resolvedOrigin.width, resolvedOrigin.height) / 2;
+  let flipFromOrigin: OriginFlipTransform | null = null;
+  if (targetRect) {
+    const originCenterX = resolvedOrigin.left + resolvedOrigin.width / 2;
+    const originCenterY = resolvedOrigin.top + resolvedOrigin.height / 2;
+    const targetCenterX = targetRect.left + targetRect.width / 2;
+    const targetCenterY = targetRect.top + targetRect.height / 2;
+
+    flipFromOrigin = {
+      x: originCenterX - targetCenterX,
+      y: originCenterY - targetCenterY,
+      scaleX: Math.max(
+        0.08,
+        resolvedOrigin.width / Math.max(1, targetRect.width),
+      ),
+      scaleY: Math.max(
+        0.04,
+        resolvedOrigin.height / Math.max(1, targetRect.height),
+      ),
+    };
+  }
 
   return {
     targetRect,
     originRect: resolvedOrigin,
-    originRadius,
-    targetRadius,
+    flipFromOrigin,
     shouldReduceMotion,
   };
 }

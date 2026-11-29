@@ -33,13 +33,13 @@ export function DestinationShellPanel({
               rounded="panel"
               className="pointer-events-auto w-full max-w-[480px] p-5"
             >
-              <p className="text-xs font-medium text-[rgba(232,234,237,0.72)]">
+              <p className="text-xs font-medium text-[var(--clipmax-fg-muted)]">
                 Analytics
               </p>
-              <h2 className="mt-1 text-base font-semibold text-[#E8EAED]">
+              <h2 className="mt-1 text-base font-semibold text-[var(--clipmax-fg-primary)]">
                 Awaiting Phase 5 Specification
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[rgba(232,234,237,0.72)]">
+              <p className="mt-2 text-sm leading-relaxed text-[var(--clipmax-fg-muted)]">
                 Detailed metrics, charts, and workflows are intentionally withheld until owner approval in Phase 5.
               </p>
             </FloatingSurface>
@@ -51,7 +51,7 @@ export function DestinationShellPanel({
       <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
         <FloatingSurface
           rounded="panel"
-          className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[#303134]/95 ${
+          className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[var(--clipmax-bg-floating-dock)] ${
             isSession
               ? 'h-[min(70dvh,640px)] max-h-[calc(100dvh-max(144px,26dvh))] overflow-hidden'
               : 'overflow-visible'
