@@ -12,14 +12,14 @@ export {
   type SessionDateGroupProps,
 } from './SessionDateGroup';
 export {
+  SessionDetailOverlay,
+  type SessionDetailOverlayProps,
+} from './SessionDetailOverlay';
+export {
   SessionHistory,
   type SessionHistoryProps,
 } from './SessionHistory';
-export { SessionScreen } from './SessionScreen';
-export {
-  SessionStatusBadge,
-  type SessionStatusBadgeProps,
-} from './SessionStatusBadge';
+export { SessionScreen, type SessionScreenProps } from './SessionScreen';
 export {
   StartSessionButton,
   type StartSessionButtonProps,

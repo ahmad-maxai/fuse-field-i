@@ -5,6 +5,7 @@ import type {
   MapStyleId,
   MapViewMode,
 } from '../../data/mapVisualConfig';
+import type { SessionRecord } from '../../data/sessionVisualFixtures';
 import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
 import { Divider, FloatingSurface } from '../ui';
@@ -33,6 +34,8 @@ export interface DestinationShellPanelProps {
   onFocusLayer: (layerId: ExplodedLayerId | null) => void;
   camera: MapCameraState;
   attributionItems: readonly AttributionEntry[];
+  sessions: readonly SessionRecord[];
+  onSelectSession: (sessionId: string) => void;
 }
 
 export function DestinationShellPanel({
@@ -52,6 +55,8 @@ export function DestinationShellPanel({
   onFocusLayer,
   camera,
   attributionItems,
+  sessions,
+  onSelectSession,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
 
@@ -156,7 +161,10 @@ export function DestinationShellPanel({
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <SessionScreen />
+                <SessionScreen
+                  sessions={sessions}
+                  onSelectSession={onSelectSession}
+                />
                 <Divider />
               </motion.div>
             ) : null}

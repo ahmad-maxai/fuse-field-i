@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import {
   DEFAULT_MAP_CAMERA,
@@ -8,6 +8,10 @@ import {
   type MapStyleId,
   type MapViewMode,
 } from './data/mapVisualConfig';
+import {
+  INITIAL_SESSION_RECORDS,
+  type SessionRecord,
+} from './data/sessionVisualFixtures';
 import type { AttributionEntry } from './services/mapProvider';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
@@ -17,6 +21,7 @@ import {
   type UiTheme,
 } from './theme/tokens';
 import { MapCanvas, MapTopControls } from './components/map';
+import { SessionDetailOverlay } from './components/session';
 import { DestinationShellPanel } from './components/shell/DestinationShellPanel';
 import { SettingsOverlay } from './components/settings';
 import { ProfileOverlay } from './components/profile';
@@ -114,6 +119,70 @@ export default function App() {
   const [attributionItems, setAttributionItems] = useState<
     readonly AttributionEntry[]
   >([]);
+
+  // UI-first prototype Session History & Detail Card state
+  const [sessions, setSessions] = useState<readonly SessionRecord[]>(
+    () => INITIAL_SESSION_RECORDS.map((entry) => ({ ...entry })),
+  );
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
+    null,
+  );
+  const syncTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = syncTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleRenameSession = useCallback(
+    (sessionId: string, nextTitle: string) => {
+      const trimmed = nextTitle.trim();
+      if (!trimmed) return;
+      setSessions((prev) =>
+        prev.map((item) =>
+          item.id === sessionId ? { ...item, title: trimmed } : item,
+        ),
+      );
+    },
+    [],
+  );
+
+  const handleTriggerSync = useCallback((sessionId: string) => {
+    setSessions((prev) => {
+      const target = prev.find((item) => item.id === sessionId);
+      if (!target || target.syncStatus === 'syncing' || target.syncStatus === 'synced') {
+        return prev;
+      }
+      return prev.map((item) =>
+        item.id === sessionId ? { ...item, syncStatus: 'syncing' } : item,
+      );
+    });
+
+    const existingTimer = syncTimersRef.current[sessionId];
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+    }
+
+    syncTimersRef.current[sessionId] = window.setTimeout(() => {
+      setSessions((prev) =>
+        prev.map((item) =>
+          item.id === sessionId ? { ...item, syncStatus: 'synced' } : item,
+        ),
+      );
+      delete syncTimersRef.current[sessionId];
+    }, 1000);
+  }, []);
+
+  const handleViewAnalytics = useCallback(() => {
+    setSelectedSessionId(null);
+    setActiveDestination('analytics');
+  }, []);
+
+  const selectedSession = selectedSessionId
+    ? (sessions.find((item) => item.id === selectedSessionId) ?? null)
+    : null;
 
   useEffect(() => {
     applyUiThemeToDocument(theme);
@@ -213,9 +282,24 @@ export default function App() {
               onFocusLayer={setFocusedLayerId}
               camera={camera}
               attributionItems={attributionItems}
+              sessions={sessions}
+              onSelectSession={setSelectedSessionId}
             />
           </>
         ) : null}
+
+        <AnimatePresence>
+          {selectedSession ? (
+            <SessionDetailOverlay
+              key={selectedSession.id}
+              session={selectedSession}
+              onClose={() => setSelectedSessionId(null)}
+              onRenameSession={handleRenameSession}
+              onTriggerSync={handleTriggerSync}
+              onViewAnalytics={handleViewAnalytics}
+            />
+          ) : null}
+        </AnimatePresence>
 
         <AnimatePresence
           onExitComplete={() => {
