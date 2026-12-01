@@ -1,5 +1,5 @@
 import type { SessionDateGroupData } from '../../data/sessionVisualFixtures';
-import { DragHandle } from '../ui';
+import { DragHandle, FloatingScrollViewport } from '../ui';
 import { SessionHistory } from './SessionHistory';
 import { StartSessionButton } from './StartSessionButton';
 
@@ -21,14 +21,18 @@ export function SessionBottomSheet({
         <DragHandle />
       </div>
 
-      {/* Independently scrollable content area */}
-      <div className="clipmax-scroll min-h-0 flex-1 overflow-y-auto px-3.5 pb-4 pt-1 min-[412px]:px-4">
+      {/* Independently scrollable content area with scroll-edge fades */}
+      <FloatingScrollViewport
+        fadeSurface="dock"
+        className="min-h-0 flex-1"
+        contentClassName="px-3.5 pb-5 pt-1 min-[412px]:px-4"
+      >
         <div className="flex flex-col gap-4">
           <StartSessionButton onPress={onOpenNewSession} />
 
           <SessionHistory groups={groups} onSelectSession={onSelectSession} />
         </div>
-      </div>
+      </FloatingScrollViewport>
     </div>
   );
 }

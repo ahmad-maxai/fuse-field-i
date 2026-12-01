@@ -12,6 +12,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import type { SettingsCategoryItem, SettingsIconKey } from '../../../data/settingsCategories';
+import { FloatingScrollViewport } from '../../ui';
 
 const DETAIL_ICON_MAP: Record<SettingsIconKey, typeof Shield> = {
   shield: Shield,
@@ -40,8 +41,8 @@ export function SettingsDetailShell({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Fixed category header */}
-      <header className="shrink-0 border-b border-[var(--clipmax-border-subtle)] px-5 pt-4 pb-3.5">
+      {/* Fixed category header without hard divider line so scroll fades blend naturally */}
+      <header className="shrink-0 px-5 pt-4 pb-2.5">
         <div className="flex items-center gap-3">
           <Icon
             className="h-5 w-5 shrink-0 text-[var(--clipmax-fg-primary)]"
@@ -61,24 +62,26 @@ export function SettingsDetailShell({
         </div>
       </header>
 
-      {/* Independently scrollable category content area */}
-      <div
-        data-settings-detail-scroll="true"
-        className="clipmax-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6"
+      {/* Independently scrollable category content with top/bottom scroll-edge fades */}
+      <FloatingScrollViewport
+        fadeSurface="sheet"
+        scrollDataAttr="data-settings-detail-scroll"
+        className="min-h-0 flex-1"
+        contentClassName="px-4 pt-2 pb-6"
       >
         <div className="flex flex-col gap-5">{children}</div>
-      </div>
+      </FloatingScrollViewport>
 
-      {/* Persistent, pinned horizontal oval/pill Back button */}
-      <footer className="shrink-0 border-t border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] px-4 pt-3 pb-3.5">
+      {/* Persistent compact content-hugging Back pill anchored at bottom */}
+      <footer className="flex shrink-0 justify-center px-4 pt-2.5 pb-4">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to Settings list"
-          className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-6 py-2.5 text-[14px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] active:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+          className="inline-flex h-[44px] min-h-[44px] w-auto items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-[18px] text-[14px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] active:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
         >
           <ArrowLeft
-            className="h-[18px] w-[18px] shrink-0 text-[var(--clipmax-fg-primary)]"
+            className="h-[17px] w-[17px] shrink-0 text-[var(--clipmax-fg-primary)]"
             strokeWidth={2}
             aria-hidden="true"
           />

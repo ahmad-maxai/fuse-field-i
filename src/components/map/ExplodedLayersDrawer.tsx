@@ -4,6 +4,7 @@ import {
   APPROVED_EXPLODED_LAYER_DEFINITIONS,
   type ExplodedLayerId,
 } from '../../data/mapVisualConfig';
+import { FloatingScrollViewport } from '../ui';
 
 export interface ExplodedLayersDrawerProps {
   layerVisibility: Record<ExplodedLayerId, boolean>;
@@ -77,7 +78,11 @@ export function ExplodedLayersDrawer({
       </div>
 
       {expanded ? (
-        <div className="clipmax-scroll max-h-[min(188px,24dvh)] divide-y divide-[var(--clipmax-border-subtle)] overflow-y-auto border-t border-[var(--clipmax-border-subtle)]">
+        <FloatingScrollViewport
+          fadeSurface="sheet"
+          className="max-h-[min(188px,24dvh)] border-t border-[var(--clipmax-border-subtle)]"
+        >
+          <div className="divide-y divide-[var(--clipmax-border-subtle)]">
           {APPROVED_EXPLODED_LAYER_DEFINITIONS.map((layer) => {
             const visible = layerVisibility[layer.id];
             const focused = focusedLayerId === layer.id;
@@ -130,7 +135,8 @@ export function ExplodedLayersDrawer({
               </div>
             );
           })}
-        </div>
+          </div>
+        </FloatingScrollViewport>
       ) : null}
     </section>
   );

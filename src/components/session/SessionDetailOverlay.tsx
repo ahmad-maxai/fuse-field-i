@@ -13,6 +13,7 @@ import type {
   SessionRecord,
   SessionSyncState,
 } from '../../data/sessionVisualFixtures';
+import { FloatingScrollViewport } from '../ui';
 
 export interface SessionDetailOverlayProps {
   session: SessionRecord;
@@ -211,8 +212,13 @@ export function SessionDetailOverlay({
                 transition: { duration: 0.15, ease: 'easeIn' },
               }
         }
-        className="squircle-panel clipmax-scroll max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-124px)] w-full max-w-[368px] overflow-y-auto border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] p-6 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
+        className="squircle-panel flex max-h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-124px)] w-full max-w-[368px] flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
       >
+        <FloatingScrollViewport
+          fadeSurface="sheet"
+          className="min-h-0 flex-auto"
+          contentClassName="p-6"
+        >
         {/* 1. Header — Session identity & inline rename */}
         {isEditing ? (
           <form onSubmit={handleSubmitRename} className="flex flex-col gap-2.5">
@@ -347,6 +353,7 @@ export function SessionDetailOverlay({
             <span>{syncInfo.actionLabel}</span>
           </button>
         </div>
+        </FloatingScrollViewport>
       </motion.div>
 
       {/* 6. Detached 60dp strictly circular close button centered below card */}

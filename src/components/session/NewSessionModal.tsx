@@ -10,6 +10,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 import { Check, Clock, Pencil, RotateCcw, X } from 'lucide-react';
 import type { NextSessionIdentity } from '../../data/sessionVisualFixtures';
+import { FloatingScrollViewport } from '../ui';
 
 export interface CreateSessionInput {
   title: string;
@@ -384,8 +385,14 @@ export function NewSessionModal({
                   transition: { duration: 0.14, ease: 'easeIn' },
                 }
           }
-          className="squircle-panel clipmax-scroll flex w-full flex-col gap-5 overflow-y-auto border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-modal-surface)] px-5 py-6 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)] min-[390px]:px-6"
+          className="squircle-panel flex w-full flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-modal-surface)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
         >
+          <FloatingScrollViewport
+            fadeSurface="modal"
+            className="min-h-0 flex-auto"
+            contentClassName="px-5 py-6 min-[390px]:px-6"
+          >
+            <div className="flex flex-col gap-5">
           {/* Row 1: Editable Session Name with trailing pencil */}
           <div className="flex flex-col gap-1.5">
             {isEditingName ? (
@@ -617,6 +624,8 @@ export function NewSessionModal({
               Start now
             </button>
           </div>
+            </div>
+          </FloatingScrollViewport>
         </motion.form>
 
         {/* Detached 54dp circular close control centered below modal */}

@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { PROFILE_VISUAL_FIXTURE } from '../../data/profileVisualFixtures';
 import { useOriginOverlayTransition } from '../../hooks/useOriginOverlayTransition';
 import type { OverlayOriginRect } from '../../types/navigation';
-import { Divider } from '../ui';
+import { Divider, FloatingScrollViewport } from '../ui';
 import { AccountManagementCard } from './AccountManagementCard';
 import { AccountStatusCard } from './AccountStatusCard';
 import { ProfileHeader } from './ProfileHeader';
@@ -178,7 +178,11 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
             }}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <div className="clipmax-scroll min-h-0 flex-1 overflow-y-auto px-5 py-6 min-[390px]:px-6">
+            <FloatingScrollViewport
+              fadeSurface="sheet"
+              className="min-h-0 flex-1"
+              contentClassName="px-5 py-6 min-[390px]:px-6"
+            >
               <div className="flex min-h-full flex-col justify-between gap-5">
                 <ProfileHeader userId={PROFILE_VISUAL_FIXTURE.userId} />
 
@@ -197,7 +201,7 @@ export function ProfileOverlay({ originRect, onClose }: ProfileOverlayProps) {
 
                 <AccountStatusCard items={PROFILE_VISUAL_FIXTURE.statusItems} />
               </div>
-            </div>
+            </FloatingScrollViewport>
           </motion.div>
         </motion.div>
       ) : null}
