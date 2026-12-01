@@ -1,4 +1,9 @@
 export {
+  NewSessionModal,
+  type CreateSessionInput,
+  type NewSessionModalProps,
+} from './NewSessionModal';
+export {
   SessionActionButton,
   type SessionActionButtonProps,
 } from './SessionActionButton';

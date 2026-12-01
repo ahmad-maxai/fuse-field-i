@@ -14,6 +14,15 @@ export interface SessionRecord {
   durationLabel: string;
   syncStatus: SessionSyncState;
   inProgress?: boolean;
+  endTimeLabel?: string;
+  targetLabel?: string;
+}
+
+export interface NextSessionIdentity {
+  sequenceNumber: number;
+  id: string;
+  code: string;
+  defaultTitle: string;
 }
 
 export interface SessionDateGroupMeta {
@@ -100,4 +109,70 @@ export function groupSessionsByDate(
     label: group.label,
     entries: sessions.filter((session) => session.dateGroupId === group.id),
   }));
+}
+
+export function getNextSessionIdentity(
+  sessions: readonly SessionRecord[],
+): NextSessionIdentity {
+  let highestNumber = 0;
+  const usedIds = new Set<string>();
+
+  for (const session of sessions) {
+    usedIds.add(session.id);
+
+    const sources = [session.code, session.defaultTitle, session.title];
+    for (const source of sources) {
+      const hashMatch = source.match(/#(\d+)/);
+      if (hashMatch) {
+        const parsed = Number.parseInt(hashMatch[1], 10);
+        if (Number.isFinite(parsed) && parsed > highestNumber) {
+          highestNumber = parsed;
+        }
+      }
+      const idMatch = session.id.match(/^session-(\d+)$/);
+      if (idMatch) {
+        const parsedId = Number.parseInt(idMatch[1], 10);
+        if (Number.isFinite(parsedId) && parsedId > highestNumber) {
+          highestNumber = parsedId;
+        }
+      }
+    }
+  }
+
+  let nextNumber = highestNumber + 1;
+  while (usedIds.has(`session-${nextNumber}`)) {
+    nextNumber += 1;
+  }
+
+  return {
+    sequenceNumber: nextNumber,
+    id: `session-${nextNumber}`,
+    code: `#${nextNumber}`,
+    defaultTitle: `Session #${nextNumber}`,
+  };
+}
+
+const MONTH_ABBR = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+] as const;
+
+export function formatNewSessionDateTimeLabel(date: Date = new Date()): string {
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = MONTH_ABBR[date.getMonth()] ?? 'DEC';
+  const rawHours = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const meridiem = rawHours >= 12 ? 'PM' : 'AM';
+  const displayHour = String(rawHours % 12 || 12).padStart(2, '0');
+  return `${day} ${month} • ${displayHour}:${minutes} ${meridiem}`;
 }

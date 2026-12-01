@@ -284,7 +284,7 @@ export function SessionDetailOverlay({
           {session.dateTimeLabel}
         </p>
 
-        {/* 3. Duration */}
+        {/* 3. Duration & optional scheduled metadata */}
         <div className="mt-3 flex flex-col gap-1">
           <p className="text-[15px] leading-snug">
             <span className="text-[var(--clipmax-fg-muted)]">Duration: </span>
@@ -292,6 +292,22 @@ export function SessionDetailOverlay({
               {session.durationLabel}
             </span>
           </p>
+          {session.endTimeLabel ? (
+            <p className="text-[13.5px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">End at: </span>
+              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                {session.endTimeLabel}
+              </span>
+            </p>
+          ) : null}
+          {session.targetLabel ? (
+            <p className="text-[13.5px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">Target: </span>
+              <span className="font-medium text-[var(--clipmax-fg-primary)]">
+                {session.targetLabel}
+              </span>
+            </p>
+          ) : null}
           {session.inProgress ? (
             <p className="text-[12.5px] font-medium text-[var(--clipmax-fg-muted)]">
               In progress (UI prototype)

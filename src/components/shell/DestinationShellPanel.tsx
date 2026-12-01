@@ -36,6 +36,7 @@ export interface DestinationShellPanelProps {
   attributionItems: readonly AttributionEntry[];
   sessions: readonly SessionRecord[];
   onSelectSession: (sessionId: string) => void;
+  onOpenNewSession: () => void;
 }
 
 export function DestinationShellPanel({
@@ -57,6 +58,7 @@ export function DestinationShellPanel({
   attributionItems,
   sessions,
   onSelectSession,
+  onOpenNewSession,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
 
@@ -164,6 +166,7 @@ export function DestinationShellPanel({
                 <SessionScreen
                   sessions={sessions}
                   onSelectSession={onSelectSession}
+                  onOpenNewSession={onOpenNewSession}
                 />
                 <Divider />
               </motion.div>

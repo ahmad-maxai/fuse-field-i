@@ -72,7 +72,6 @@ export function SettingsOverlay({
   mapSettings,
 }: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
-  const listScrollTopRef = useRef(0);
   const [activeCategoryId, setActiveCategoryId] =
     useState<SettingsCategoryId | null>(null);
 
@@ -252,10 +251,6 @@ export function SettingsOverlay({
                   <SettingsHeader onClose={onClose} />
                   <SettingsMenu
                     items={SETTINGS_SCROLLABLE_CATEGORIES}
-                    initialScrollTop={listScrollTopRef.current}
-                    onScrollPositionChange={(scrollTop) => {
-                      listScrollTopRef.current = scrollTop;
-                    }}
                     onSelectCategory={setActiveCategoryId}
                   />
                   <SettingsFooter

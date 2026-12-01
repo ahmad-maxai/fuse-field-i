@@ -22,6 +22,15 @@
   --clipmax-shadow-panel: 0 8px 22px rgba(0, 0, 0, 0.36);
   --clipmax-shadow-floating: 0 6px 20px rgba(0, 0, 0, 0.36);
   --clipmax-shadow-control: 0 4px 14px rgba(0, 0, 0, 0.3);
+  --clipmax-cta-inverted-bg: #E8EAED;
+  --clipmax-cta-inverted-bg-hover: #F4F5F6;
+  --clipmax-cta-inverted-bg-active: #D5D9DF;
+  --clipmax-cta-inverted-fg: #202124;
+  --clipmax-cta-inverted-border: rgba(255, 255, 255, 0.24);
+  --clipmax-field-surface: #303134;
+  --clipmax-field-surface-focus: #3C4043;
+  --clipmax-modal-surface: rgba(34, 35, 38, 0.98);
+  --clipmax-close-surface: #28292C;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -50,6 +59,15 @@
   --clipmax-shadow-panel: 0 8px 24px rgba(32, 33, 36, 0.16);
   --clipmax-shadow-floating: 0 6px 20px rgba(32, 33, 36, 0.14);
   --clipmax-shadow-control: 0 4px 14px rgba(32, 33, 36, 0.14);
+  --clipmax-cta-inverted-bg: #202124;
+  --clipmax-cta-inverted-bg-hover: #303134;
+  --clipmax-cta-inverted-bg-active: #3C4043;
+  --clipmax-cta-inverted-fg: #FFFFFF;
+  --clipmax-cta-inverted-border: rgba(32, 33, 36, 0.16);
+  --clipmax-field-surface: #E9ECEF;
+  --clipmax-field-surface-focus: #DDE1E5;
+  --clipmax-modal-surface: rgba(255, 255, 255, 0.98);
+  --clipmax-close-surface: #FFFFFF;
 }
 
 html,
@@ -149,5 +167,20 @@ body,
     corner-shape: squircle;
     border-top-left-radius: 26px;
     border-top-right-radius: 26px;
+  }
+}
+
+@media (max-height: 700px) {
+  .settings-item-desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+  }
+}
+
+@media (max-height: 580px) {
+  .settings-item-desc {
+    display: none;
   }
 }

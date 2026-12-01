@@ -9,6 +9,8 @@ import {
   type MapViewMode,
 } from './data/mapVisualConfig';
 import {
+  formatNewSessionDateTimeLabel,
+  getNextSessionIdentity,
   INITIAL_SESSION_RECORDS,
   type SessionRecord,
 } from './data/sessionVisualFixtures';
@@ -21,7 +23,11 @@ import {
   type UiTheme,
 } from './theme/tokens';
 import { MapCanvas, MapTopControls } from './components/map';
-import { SessionDetailOverlay } from './components/session';
+import {
+  NewSessionModal,
+  SessionDetailOverlay,
+  type CreateSessionInput,
+} from './components/session';
 import { DestinationShellPanel } from './components/shell/DestinationShellPanel';
 import { SettingsOverlay } from './components/settings';
 import { ProfileOverlay } from './components/profile';
@@ -127,6 +133,7 @@ export default function App() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
+  const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
   const syncTimersRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -180,9 +187,39 @@ export default function App() {
     setActiveDestination('analytics');
   }, []);
 
+  const handleOpenNewSession = useCallback(() => {
+    setIsNewSessionModalOpen(true);
+  }, []);
+
+  const handleCreateSession = useCallback(
+    (input: CreateSessionInput) => {
+      const nextIdentity = getNextSessionIdentity(sessions);
+      const nextRecord: SessionRecord = {
+        id: nextIdentity.id,
+        dateGroupId: 'today',
+        code: nextIdentity.code,
+        defaultTitle: nextIdentity.defaultTitle,
+        title: input.title.trim() || nextIdentity.defaultTitle,
+        dateTimeLabel: formatNewSessionDateTimeLabel(new Date()),
+        durationLabel: '0hr 00m',
+        syncStatus: 'not-synced',
+        inProgress: true,
+        endTimeLabel: input.endTimeLabel,
+        targetLabel: input.targetLabel,
+      };
+
+      setSessions((prev) => [nextRecord, ...prev]);
+      setIsNewSessionModalOpen(false);
+      setSelectedSessionId(nextRecord.id);
+    },
+    [sessions],
+  );
+
   const selectedSession = selectedSessionId
     ? (sessions.find((item) => item.id === selectedSessionId) ?? null)
     : null;
+
+  const nextSessionIdentity = getNextSessionIdentity(sessions);
 
   useEffect(() => {
     applyUiThemeToDocument(theme);
@@ -284,11 +321,20 @@ export default function App() {
               attributionItems={attributionItems}
               sessions={sessions}
               onSelectSession={setSelectedSessionId}
+              onOpenNewSession={handleOpenNewSession}
             />
           </>
         ) : null}
 
         <AnimatePresence>
+          {isNewSessionModalOpen ? (
+            <NewSessionModal
+              key={`new-session-${nextSessionIdentity.id}`}
+              nextIdentity={nextSessionIdentity}
+              onClose={() => setIsNewSessionModalOpen(false)}
+              onCreateSession={handleCreateSession}
+            />
+          ) : null}
           {selectedSession ? (
             <SessionDetailOverlay
               key={selectedSession.id}

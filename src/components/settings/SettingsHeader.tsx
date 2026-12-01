@@ -7,7 +7,7 @@ export interface SettingsHeaderProps {
 
 export function SettingsHeader({ onClose }: SettingsHeaderProps) {
   return (
-    <header className="grid shrink-0 grid-cols-[44px_1fr_44px] items-center px-4 pt-4 pb-3">
+    <header className="grid shrink-0 grid-cols-[44px_1fr_44px] items-center border-b border-[var(--clipmax-border-subtle)] px-4 pt-3 pb-2.5">
       <IconButton
         surface="primary"
         label="Close Settings"
