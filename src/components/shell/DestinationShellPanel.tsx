@@ -67,8 +67,12 @@ export function DestinationShellPanel({
   const isSession = activeDestination === 'session';
   const isAnalytics = activeDestination === 'analytics';
 
+  const containerPositionClass = isAnalytics
+    ? 'fixed inset-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none'
+    : 'fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none';
+
   const dockHeightClass = isAnalytics
-    ? 'h-[min(84dvh,780px)] max-h-[calc(100dvh-max(12px,calc(var(--safe-top)+12px))-max(12px,calc(var(--safe-bottom)+10px))-110px)] overflow-hidden'
+    ? 'h-full min-h-0 flex-1 overflow-hidden border-t-0 squircle-panel-top-flush'
     : isSession
       ? 'h-[min(70dvh,640px)] max-h-[calc(100dvh-max(144px,26dvh))] overflow-hidden'
       : 'overflow-visible';
@@ -76,7 +80,7 @@ export function DestinationShellPanel({
   return (
     <>
       {/* Bottom floating dock: attribution + exploded layer drawer + map controls/analytics/session + locked BottomNavigation */}
-      <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
+      <div className={containerPositionClass}>
         {activeDestination === 'map' ? (
           <>
             <MapAttribution
@@ -110,62 +114,70 @@ export function DestinationShellPanel({
           rounded="panel"
           className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[var(--clipmax-bg-floating-dock)] ${dockHeightClass}`}
         >
-          <AnimatePresence initial={false} mode="wait">
-            {activeDestination === 'map' ? (
-              <motion.div
-                key="map-controls-sheet"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <MapScreen
-                  selectedDateId={selectedDateId}
-                  onSelectDate={onSelectDate}
-                  selectedStyle={selectedStyle}
-                  onSelectStyle={onSelectStyle}
-                  viewMode={viewMode}
-                  onChangeViewMode={onChangeViewMode}
-                  explodedSelected={explodedOpen}
-                  onToggleExploded={onToggleExploded}
-                />
-              </motion.div>
-            ) : null}
+          <div
+            className={
+              isAnalytics || isSession
+                ? 'flex min-h-0 flex-1 flex-col justify-end overflow-hidden'
+                : ''
+            }
+          >
+            <AnimatePresence initial={false} mode="wait">
+              {activeDestination === 'map' ? (
+                <motion.div
+                  key="map-controls-sheet"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  <MapScreen
+                    selectedDateId={selectedDateId}
+                    onSelectDate={onSelectDate}
+                    selectedStyle={selectedStyle}
+                    onSelectStyle={onSelectStyle}
+                    viewMode={viewMode}
+                    onChangeViewMode={onChangeViewMode}
+                    explodedSelected={explodedOpen}
+                    onToggleExploded={onToggleExploded}
+                  />
+                </motion.div>
+              ) : null}
 
-            {isAnalytics ? (
-              <motion.div
-                key="analytics-screen"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 14 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="flex min-h-0 flex-1 flex-col"
-              >
-                <AnalyticsScreen
-                  onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
-                />
-                <Divider />
-              </motion.div>
-            ) : null}
+              {isAnalytics ? (
+                <motion.div
+                  key="analytics-screen"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  <AnalyticsScreen
+                    onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
+                  />
+                  <Divider />
+                </motion.div>
+              ) : null}
 
-            {isSession ? (
-              <motion.div
-                key="session-screen"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 14 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="flex min-h-0 flex-1 flex-col"
-              >
-                <SessionScreen
-                  sessions={sessions}
-                  onSelectSession={onSelectSession}
-                  onOpenNewSession={onOpenNewSession}
-                />
-                <Divider />
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
+              {isSession ? (
+                <motion.div
+                  key="session-screen"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex min-h-0 flex-1 flex-col"
+                >
+                  <SessionScreen
+                    sessions={sessions}
+                    onSelectSession={onSelectSession}
+                    onOpenNewSession={onOpenNewSession}
+                  />
+                  <Divider />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </div>
 
           <BottomNavigation
             activeDestination={activeDestination}

@@ -3,37 +3,37 @@ export interface FourCornerExpandIconProps {
 }
 
 /**
- * Large outward-spreading four-leg expand symbol originating around a common center point.
+ * Bold outward-spreading four-direction Expand vector sized to 44x44dp with 3dp stroke.
  */
 export function FourCornerExpandIcon({
-  className = 'h-12 w-12',
+  className = 'h-11 w-11',
 }: FourCornerExpandIconProps) {
   return (
     <svg
-      viewBox="0 0 48 48"
+      viewBox="0 0 44 44"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2.5}
+      strokeWidth={3}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
     >
-      {/* Top-left leg */}
-      <path d="M19 19L9 9" />
-      <path d="M9 17V9H17" />
+      {/* Top-left arrow */}
+      <path d="M17 17L5.5 5.5" />
+      <path d="M5.5 14.5V5.5H14.5" />
 
-      {/* Top-right leg */}
-      <path d="M29 19L39 9" />
-      <path d="M31 9H39V17" />
+      {/* Top-right arrow */}
+      <path d="M27 17L38.5 5.5" />
+      <path d="M29.5 5.5H38.5V14.5" />
 
-      {/* Bottom-left leg */}
-      <path d="M19 29L9 39" />
-      <path d="M17 39H9V31" />
+      {/* Bottom-left arrow */}
+      <path d="M17 27L5.5 38.5" />
+      <path d="M14.5 38.5H5.5V29.5" />
 
-      {/* Bottom-right leg */}
-      <path d="M29 29L39 39" />
-      <path d="M39 31V39H31" />
+      {/* Bottom-right arrow */}
+      <path d="M27 27L38.5 38.5" />
+      <path d="M38.5 29.5V38.5H29.5" />
     </svg>
   );
 }

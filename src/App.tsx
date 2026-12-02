@@ -299,12 +299,14 @@ export default function App() {
 
         {!controlsHidden ? (
           <>
-            <MapTopControls
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
-              onOpenSettings={handleOpenSettings}
-              onOpenProfile={handleOpenProfile}
-            />
+            {activeDestination !== 'analytics' ? (
+              <MapTopControls
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+                onOpenSettings={handleOpenSettings}
+                onOpenProfile={handleOpenProfile}
+              />
+            ) : null}
 
             <DestinationShellPanel
               activeDestination={activeDestination}
