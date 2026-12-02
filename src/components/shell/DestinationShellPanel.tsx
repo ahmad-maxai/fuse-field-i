@@ -5,10 +5,12 @@ import type {
   MapStyleId,
   MapViewMode,
 } from '../../data/mapVisualConfig';
+import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
 import type { SessionRecord } from '../../data/sessionVisualFixtures';
 import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
 import { Divider, FloatingSurface } from '../ui';
+import { AnalyticsScreen } from '../analytics';
 import {
   ExplodedLayersDrawer,
   MapAttribution,
@@ -37,6 +39,7 @@ export interface DestinationShellPanelProps {
   sessions: readonly SessionRecord[];
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
+  onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
 }
 
 export function DestinationShellPanel({
@@ -59,41 +62,20 @@ export function DestinationShellPanel({
   sessions,
   onSelectSession,
   onOpenNewSession,
+  onOpenAnalyticsSecondary,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
+  const isAnalytics = activeDestination === 'analytics';
+
+  const dockHeightClass = isAnalytics
+    ? 'h-[min(84dvh,780px)] max-h-[calc(100dvh-max(12px,calc(var(--safe-top)+12px))-max(12px,calc(var(--safe-bottom)+10px))-110px)] overflow-hidden'
+    : isSession
+      ? 'h-[min(70dvh,640px)] max-h-[calc(100dvh-max(144px,26dvh))] overflow-hidden'
+      : 'overflow-visible';
 
   return (
     <>
-      {/* Analytics destination: Phase 5 specification placeholder */}
-      <AnimatePresence mode="wait">
-        {activeDestination === 'analytics' ? (
-          <motion.div
-            key="analytics-shell"
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-0 bottom-[104px] z-20 flex justify-center px-2 min-[412px]:px-3 pointer-events-none"
-          >
-            <FloatingSurface
-              rounded="panel"
-              className="pointer-events-auto w-full max-w-[480px] p-5"
-            >
-              <p className="text-xs font-medium text-[var(--clipmax-fg-muted)]">
-                Analytics
-              </p>
-              <h2 className="mt-1 text-base font-semibold text-[var(--clipmax-fg-primary)]">
-                Awaiting Phase 5 Specification
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--clipmax-fg-muted)]">
-                Detailed metrics, charts, and workflows are intentionally withheld until owner approval in Phase 5.
-              </p>
-            </FloatingSurface>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-
-      {/* Bottom floating dock: attribution + exploded layer drawer + map controls/session + locked BottomNavigation */}
+      {/* Bottom floating dock: attribution + exploded layer drawer + map controls/analytics/session + locked BottomNavigation */}
       <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
         {activeDestination === 'map' ? (
           <>
@@ -126,11 +108,7 @@ export function DestinationShellPanel({
 
         <FloatingSurface
           rounded="panel"
-          className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[var(--clipmax-bg-floating-dock)] ${
-            isSession
-              ? 'h-[min(70dvh,640px)] max-h-[calc(100dvh-max(144px,26dvh))] overflow-hidden'
-              : 'overflow-visible'
-          }`}
+          className={`pointer-events-auto flex w-full max-w-[480px] flex-col bg-[var(--clipmax-bg-floating-dock)] ${dockHeightClass}`}
         >
           <AnimatePresence initial={false} mode="wait">
             {activeDestination === 'map' ? (
@@ -151,6 +129,22 @@ export function DestinationShellPanel({
                   explodedSelected={explodedOpen}
                   onToggleExploded={onToggleExploded}
                 />
+              </motion.div>
+            ) : null}
+
+            {isAnalytics ? (
+              <motion.div
+                key="analytics-screen"
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 14 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <AnalyticsScreen
+                  onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
+                />
+                <Divider />
               </motion.div>
             ) : null}
 

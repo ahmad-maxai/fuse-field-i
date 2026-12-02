@@ -8,6 +8,7 @@ import {
   type MapStyleId,
   type MapViewMode,
 } from './data/mapVisualConfig';
+import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
 import {
   formatNewSessionDateTimeLabel,
   getNextSessionIdentity,
@@ -22,6 +23,7 @@ import {
   UI_THEME_STORAGE_KEY,
   type UiTheme,
 } from './theme/tokens';
+import { AnalyticsPlaceholderOverlay } from './components/analytics';
 import { MapCanvas, MapTopControls } from './components/map';
 import {
   NewSessionModal,
@@ -134,6 +136,8 @@ export default function App() {
     null,
   );
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
+  const [analyticsPreviewTarget, setAnalyticsPreviewTarget] =
+    useState<AnalyticsSecondaryPreviewTarget | null>(null);
   const syncTimersRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -322,6 +326,7 @@ export default function App() {
               sessions={sessions}
               onSelectSession={setSelectedSessionId}
               onOpenNewSession={handleOpenNewSession}
+              onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
             />
           </>
         ) : null}
@@ -343,6 +348,13 @@ export default function App() {
               onRenameSession={handleRenameSession}
               onTriggerSync={handleTriggerSync}
               onViewAnalytics={handleViewAnalytics}
+            />
+          ) : null}
+          {analyticsPreviewTarget ? (
+            <AnalyticsPlaceholderOverlay
+              key={`analytics-preview-${analyticsPreviewTarget}`}
+              target={analyticsPreviewTarget}
+              onClose={() => setAnalyticsPreviewTarget(null)}
             />
           ) : null}
         </AnimatePresence>
