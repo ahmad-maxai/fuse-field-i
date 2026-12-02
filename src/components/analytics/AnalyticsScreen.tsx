@@ -29,13 +29,13 @@ export interface AnalyticsScreenProps {
 function MetricCardIcon({ id }: { id: AnalyticsMetricCardItem['id'] }) {
   switch (id) {
     case 'distance':
-      return <Route className="h-[22px] w-[22px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
+      return <Route className="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
     case 'field-time':
-      return <Clock className="h-[22px] w-[22px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
+      return <Clock className="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
     case 'sessions':
-      return <CalendarCheck2 className="h-[22px] w-[22px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
+      return <CalendarCheck2 className="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
     case 'areas':
-      return <MapIcon className="h-[22px] w-[22px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
+      return <MapIcon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.85} aria-hidden="true" />;
   }
 }
 
@@ -44,17 +44,17 @@ export function AnalyticsScreen({
 }: AnalyticsScreenProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* 1. Analytics Header — Top spacing matches horizontal side margins below Android status bar */}
-      <header className="shrink-0 px-4 pt-[calc(var(--safe-top)+12px)] pb-1">
+      {/* 1. Analytics Header — Centered title inside panel positioned cleanly below status bar */}
+      <header className="shrink-0 px-4 pt-3.5 pb-1">
         <h1 className="truncate text-center text-[17.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
           Analytics
         </h1>
       </header>
 
-      {/* Compact single-screen layout fitted cleanly between header and fixed bottom nav */}
+      {/* Scrollable container with hidden scrollbars, preserving reachability without awkward overflow */}
       <div
         data-analytics-scroll
-        className="clipmax-scroll flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-x-hidden overflow-y-auto px-3.5 pt-1 pb-2"
+        className="clipmax-scroll flex min-h-0 flex-1 flex-col justify-between gap-2.5 overflow-x-hidden overflow-y-auto px-3.5 pt-1 pb-2.5"
       >
         {/* 2. Sessions filter strip */}
         <section aria-labelledby="analytics-sessions-heading" className="flex shrink-0 flex-col gap-1.5">
@@ -117,25 +117,25 @@ export function AnalyticsScreen({
           </div>
         </section>
 
-        {/* 3. Field Performance metrics (2x2 compact grid: 76dp card height, 10dp gap) */}
+        {/* 3. Field Performance metrics (compact 2x2 grid: 60dp height, compact padding & tight label rhythm) */}
         <section aria-labelledby="analytics-performance-heading" className="shrink-0">
           <h2 id="analytics-performance-heading" className="sr-only">
             Field Performance
           </h2>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             {ANALYTICS_PERFORMANCE_METRICS.map((metric) => (
               <div
                 key={metric.id}
-                className="squircle-card flex h-[76px] items-center gap-2 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 py-2 text-[var(--clipmax-fg-primary)] min-[360px]:gap-2.5 min-[360px]:px-3"
+                className="squircle-card flex h-[60px] items-center gap-2 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 py-1.5 text-[var(--clipmax-fg-primary)] min-[360px]:gap-2.5"
               >
-                <div className="shrink-0 text-[var(--clipmax-fg-primary)] [&>svg]:h-[19px] [&>svg]:w-[19px] min-[360px]:[&>svg]:h-[22px] min-[360px]:[&>svg]:w-[22px]">
+                <div className="shrink-0 text-[var(--clipmax-fg-primary)] [&>svg]:h-4 [&>svg]:w-4 min-[360px]:[&>svg]:h-[18px] min-[360px]:[&>svg]:w-[18px]">
                   <MetricCardIcon id={metric.id} />
                 </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-mono-tabular whitespace-nowrap text-[11.5px] font-semibold tracking-[-0.03em] leading-tight text-[var(--clipmax-fg-primary)] min-[360px]:text-[13.5px] min-[360px]:tracking-[-0.015em] min-[375px]:text-[15px] min-[375px]:tracking-normal">
+                <div className="flex min-w-0 flex-1 flex-col gap-[1px]">
+                  <span className="font-mono-tabular whitespace-nowrap text-[11.5px] font-semibold tracking-[-0.03em] leading-[1.15] text-[var(--clipmax-fg-primary)] min-[360px]:text-[13.5px] min-[360px]:tracking-[-0.015em] min-[375px]:text-[14.5px] min-[375px]:tracking-normal">
                     {metric.value}
                   </span>
-                  <span className="text-[10.5px] font-normal leading-tight text-[var(--clipmax-fg-muted)] min-[375px]:text-[11px]">
+                  <span className="truncate text-[10px] font-normal leading-[1.15] text-[var(--clipmax-fg-muted)] min-[375px]:text-[10.5px]">
                     {metric.label}
                   </span>
                 </div>
@@ -197,13 +197,13 @@ export function AnalyticsScreen({
             data-analytics-geo-scroller
             className="clipmax-scroll -mx-3.5 flex flex-nowrap items-stretch gap-2.5 overflow-x-auto overflow-y-hidden px-3.5 touch-pan-x snap-x snap-mandatory"
           >
-            {/* 5A. Independent Area Covered card — full-bleed map + 30% dark overlay + 56x56 expand + direct label */}
+            {/* 5A. Independent Area Covered card — compact width/height, full-bleed satellite + subtle dark overlay + centered proportional Expand */}
             <button
               type="button"
               data-analytics-card="area-covered"
               aria-label="Expand Area Covered"
               onClick={() => onOpenSecondaryPlaceholder('area-covered')}
-              className="squircle-card group relative flex h-[142px] w-[65%] min-w-[216px] shrink-0 snap-start flex-col items-center justify-between overflow-hidden border border-[var(--clipmax-border-subtle)] px-3 pt-2 pb-2.5 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+              className="squircle-card group relative flex h-[116px] w-[57%] min-w-[174px] shrink-0 snap-start flex-col items-center justify-between overflow-hidden border border-[var(--clipmax-border-subtle)] px-2.5 pt-2 pb-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
             >
               <img
                 src="/assets/map/satellite-base.jpg"
@@ -217,27 +217,27 @@ export function AnalyticsScreen({
                 className="pointer-events-none absolute inset-0 bg-black/30"
               />
 
-              <span aria-hidden="true" className="relative z-10 h-2 shrink-0" />
+              <span aria-hidden="true" className="relative z-10 h-1 shrink-0" />
 
               <div
                 data-analytics-expand-target
-                className="relative z-10 flex h-14 w-14 shrink-0 items-center justify-center text-[#F8F9FA] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]"
+                className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center text-[#F8F9FA] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]"
               >
-                <FourCornerExpandIcon className="h-11 w-11" />
+                <FourCornerExpandIcon className="h-9 w-9" />
               </div>
 
-              <span className="relative z-10 text-[13.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap text-[#FFFFFF] drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+              <span className="relative z-10 text-[12.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap text-[#FFFFFF] drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
                 Area Covered
               </span>
             </button>
 
-            {/* 5B. Independent Pins card — charcoal surface with 21% decorative vectors + 56x56 expand + direct label */}
+            {/* 5B. Independent Pins card — balanced compact size with modest right-side peek, charcoal surface & subtle vector backdrop */}
             <button
               type="button"
               data-analytics-card="pins"
               aria-label="Expand Pins"
               onClick={() => onOpenSecondaryPlaceholder('pins')}
-              className="squircle-card group relative flex h-[142px] w-[65%] min-w-[216px] shrink-0 snap-start flex-col items-center justify-between overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-3 pt-2 pb-2.5 text-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+              className="squircle-card group relative flex h-[116px] w-[57%] min-w-[174px] shrink-0 snap-start flex-col items-center justify-between overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 pt-2 pb-2 text-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
             >
               {/* Balanced low-opacity background illustrations representing recorded pins, contacts, and cameras */}
               <div
@@ -246,33 +246,33 @@ export function AnalyticsScreen({
                 className="pointer-events-none absolute inset-0 select-none text-[var(--clipmax-fg-primary)] opacity-[0.21]"
               >
                 <MapPin
-                  className="absolute top-2.5 left-3.5 h-8 w-8 -rotate-6"
+                  className="absolute top-2 left-3 h-6 w-6 -rotate-6"
                   strokeWidth={1.65}
                 />
                 <UserRound
-                  className="absolute top-2.5 right-3.5 h-8 w-8 rotate-6"
+                  className="absolute top-2 right-3 h-6 w-6 rotate-6"
                   strokeWidth={1.65}
                 />
                 <Camera
-                  className="absolute bottom-7 left-4 h-8 w-8 rotate-6"
+                  className="absolute bottom-5 left-3.5 h-6 w-6 rotate-6"
                   strokeWidth={1.65}
                 />
                 <MapPin
-                  className="absolute right-4 bottom-7 h-7 w-7 -rotate-12"
+                  className="absolute right-3.5 bottom-5 h-5 w-5 -rotate-12"
                   strokeWidth={1.65}
                 />
               </div>
 
-              <span aria-hidden="true" className="relative z-10 h-2 shrink-0" />
+              <span aria-hidden="true" className="relative z-10 h-1 shrink-0" />
 
               <div
                 data-analytics-expand-target
-                className="relative z-10 flex h-14 w-14 shrink-0 items-center justify-center text-[var(--clipmax-fg-primary)]"
+                className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center text-[var(--clipmax-fg-primary)]"
               >
-                <FourCornerExpandIcon className="h-11 w-11" />
+                <FourCornerExpandIcon className="h-9 w-9" />
               </div>
 
-              <span className="relative z-10 text-[13.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap text-[var(--clipmax-fg-primary)]">
+              <span className="relative z-10 text-[12.5px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap text-[var(--clipmax-fg-primary)]">
                 Pins
               </span>
             </button>

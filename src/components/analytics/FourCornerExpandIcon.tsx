@@ -3,17 +3,17 @@ export interface FourCornerExpandIconProps {
 }
 
 /**
- * Bold outward-spreading four-direction Expand vector sized to 44x44dp with 3dp stroke.
+ * Outward-spreading four-direction Expand vector scaled proportionally for compact Geographic cards.
  */
 export function FourCornerExpandIcon({
-  className = 'h-11 w-11',
+  className = 'h-9 w-9',
 }: FourCornerExpandIconProps) {
   return (
     <svg
       viewBox="0 0 44 44"
       fill="none"
       stroke="currentColor"
-      strokeWidth={3}
+      strokeWidth={2.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

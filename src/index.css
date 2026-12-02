@@ -180,14 +180,6 @@ body,
   border-radius: 28px;
 }
 
-.squircle-panel-top-flush {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-  border-bottom-left-radius: 28px;
-  border-bottom-right-radius: 28px;
-  border-top-width: 0;
-}
-
 .squircle-card {
   border-radius: 16px;
 }
@@ -205,14 +197,6 @@ body,
   .squircle-panel {
     corner-shape: squircle;
     border-radius: 40px;
-  }
-
-  .squircle-panel-top-flush {
-    corner-shape: squircle;
-    border-top-left-radius: 0;
-    border-top-right-radius: 0;
-    border-bottom-left-radius: 40px;
-    border-bottom-right-radius: 40px;
   }
 
   .squircle-card {

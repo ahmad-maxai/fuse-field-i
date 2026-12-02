@@ -67,12 +67,8 @@ export function DestinationShellPanel({
   const isSession = activeDestination === 'session';
   const isAnalytics = activeDestination === 'analytics';
 
-  const containerPositionClass = isAnalytics
-    ? 'fixed inset-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none'
-    : 'fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none';
-
   const dockHeightClass = isAnalytics
-    ? 'h-full min-h-0 flex-1 overflow-hidden border-t-0 squircle-panel-top-flush'
+    ? 'h-[calc(100dvh-max(8px,calc(var(--safe-top)+8px))-max(12px,calc(var(--safe-bottom)+10px)))] min-[412px]:h-[calc(100dvh-max(12px,calc(var(--safe-top)+12px))-max(12px,calc(var(--safe-bottom)+10px)))] min-h-0 overflow-hidden'
     : isSession
       ? 'h-[min(70dvh,640px)] max-h-[calc(100dvh-max(144px,26dvh))] overflow-hidden'
       : 'overflow-visible';
@@ -80,7 +76,7 @@ export function DestinationShellPanel({
   return (
     <>
       {/* Bottom floating dock: attribution + exploded layer drawer + map controls/analytics/session + locked BottomNavigation */}
-      <div className={containerPositionClass}>
+      <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding pointer-events-none">
         {activeDestination === 'map' ? (
           <>
             <MapAttribution
