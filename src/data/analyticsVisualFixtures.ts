@@ -93,3 +93,32 @@ export const ANALYTICS_SECONDARY_PREVIEW_COPY: Record<
       'Secondary Session Analytics view is awaiting owner specification. Per-session breakdown charts and route telemetry are not active in this stage.',
   },
 };
+
+export interface AreaCoveredPinItem {
+  number: 1 | 2 | 3 | 4 | 5;
+  /** Normalized percentage position inside the SVG map overlay (0-100) */
+  xPct: number;
+  yPct: number;
+  areaLabel: string;
+}
+
+/**
+ * Five uniquely numbered illustrative geographic checkpoints (1-5) positioned along
+ * the restrained coverage route inside the Area Covered secondary screen.
+ */
+export const AREA_COVERED_PINS: readonly AreaCoveredPinItem[] = [
+  { number: 1, xPct: 33.5, yPct: 27.14, areaLabel: 'Sector 1' },
+  { number: 2, xPct: 31.5, yPct: 46.67, areaLabel: 'Sector 2' },
+  { number: 3, xPct: 62.5, yPct: 43.33, areaLabel: 'Sector 3' },
+  { number: 4, xPct: 55.5, yPct: 64.76, areaLabel: 'Sector 4' },
+  { number: 5, xPct: 74.5, yPct: 57.62, areaLabel: 'Sector 5' },
+] as const;
+
+export const AREA_COVERED_SUMMARY = {
+  heading: 'Coverage Summary #15',
+  routesCount: '8',
+  routesSubreadout: '0.2k',
+  areasVisitedCount: '25',
+  lastActivityValue: 'Today',
+  unselectedAreaValue: '...',
+} as const;

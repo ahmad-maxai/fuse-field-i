@@ -7,6 +7,10 @@ export {
   type AnalyticsScreenProps,
 } from './AnalyticsScreen';
 export {
+  AreaCoveredScreen,
+  type AreaCoveredScreenProps,
+} from './AreaCoveredScreen';
+export {
   FourCornerExpandIcon,
   type FourCornerExpandIconProps,
 } from './FourCornerExpandIcon';

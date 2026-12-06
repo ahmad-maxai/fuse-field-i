@@ -23,7 +23,10 @@ import {
   UI_THEME_STORAGE_KEY,
   type UiTheme,
 } from './theme/tokens';
-import { AnalyticsPlaceholderOverlay } from './components/analytics';
+import {
+  AnalyticsPlaceholderOverlay,
+  AreaCoveredScreen,
+} from './components/analytics';
 import { MapCanvas, MapTopControls } from './components/map';
 import {
   NewSessionModal,
@@ -352,7 +355,12 @@ export default function App() {
               onViewAnalytics={handleViewAnalytics}
             />
           ) : null}
-          {analyticsPreviewTarget ? (
+          {analyticsPreviewTarget === 'area-covered' ? (
+            <AreaCoveredScreen
+              key="area-covered-screen"
+              onBack={() => setAnalyticsPreviewTarget(null)}
+            />
+          ) : analyticsPreviewTarget ? (
             <AnalyticsPlaceholderOverlay
               key={`analytics-preview-${analyticsPreviewTarget}`}
               target={analyticsPreviewTarget}
