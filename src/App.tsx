@@ -358,6 +358,8 @@ export default function App() {
           {analyticsPreviewTarget === 'area-covered' ? (
             <AreaCoveredScreen
               key="area-covered-screen"
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               onBack={() => setAnalyticsPreviewTarget(null)}
             />
           ) : analyticsPreviewTarget ? (

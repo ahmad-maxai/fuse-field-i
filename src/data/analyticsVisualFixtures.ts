@@ -135,13 +135,6 @@ export type AreaCoveredMapStyleId =
   | 'terrain'
   | 'satellite';
 
-export type AreaCoveredOverlayId =
-  | 'routes'
-  | 'recordedPins'
-  | 'networkStrength'
-  | 'houseClusters'
-  | 'coverageAreas';
-
 export interface AreaCoveredMapStyleOption {
   id: AreaCoveredMapStyleId;
   label: string;
@@ -154,17 +147,23 @@ export const AREA_COVERED_MAP_STYLES: readonly AreaCoveredMapStyleOption[] = [
   { id: 'satellite', label: 'Satellite' },
 ] as const;
 
+export type AreaCoveredOverlayId =
+  | 'routes'
+  | 'recordedPins'
+  | 'networkStrength'
+  | 'houseClusters'
+  | 'coverageAreas';
+
 export interface AreaCoveredOverlayOption {
   id: AreaCoveredOverlayId;
   label: string;
-  defaultVisible: boolean;
 }
 
 export const AREA_COVERED_OVERLAY_OPTIONS: readonly AreaCoveredOverlayOption[] = [
-  { id: 'routes', label: 'Routes', defaultVisible: true },
-  { id: 'recordedPins', label: 'Recorded Pins', defaultVisible: true },
-  { id: 'networkStrength', label: 'Network Strength', defaultVisible: false },
-  { id: 'houseClusters', label: 'House Clusters', defaultVisible: false },
-  { id: 'coverageAreas', label: 'Coverage Areas', defaultVisible: true },
+  { id: 'routes', label: 'Routes' },
+  { id: 'recordedPins', label: 'Recorded Pins' },
+  { id: 'networkStrength', label: 'Network' },
+  { id: 'houseClusters', label: 'House Clusters' },
+  { id: 'coverageAreas', label: 'Coverage' },
 ] as const;
 
