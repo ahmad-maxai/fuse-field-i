@@ -9,12 +9,10 @@ import {
   Globe,
   Layers,
   MapPin,
-  Moon,
   Radio,
   RotateCcw,
   Route as RouteIcon,
   Shield,
-  Sun,
   X,
 } from 'lucide-react';
 import {
@@ -26,16 +24,11 @@ import {
   type AreaCoveredMapStyleId,
   type AreaCoveredOverlayId,
 } from '../../data/analyticsVisualFixtures';
-import {
-  type UiTheme,
-  readStoredUiTheme,
-  applyUiThemeToDocument,
-} from '../../theme/tokens';
+import { type UiTheme, readStoredUiTheme } from '../../theme/tokens';
 
 export interface AreaCoveredScreenProps {
   onBack: () => void;
   theme?: UiTheme;
-  onToggleTheme?: () => void;
 }
 
 const EXPLODED_LAYERS_SPEC = [
@@ -46,36 +39,49 @@ const EXPLODED_LAYERS_SPEC = [
   { order: 5, label: 'House Clusters' },
 ] as const;
 
+const CONTROL_RAIL_WIDTH = 48;
+const GUTTER_WIDTH = 10;
+const BUTTON_DIAMETER = 44;
+const TAB_RADIUS = 22;
+const SQUIRCLE_RADIUS = 22;
+
 /**
- * Generates an SVG path for the squircle tray body seamlessly connecting to the
- * circular close tab on the right side, reproducing the exact geometry from
- * the authoritative 197142.jpg / IMG_20261207_093927_264_41315ab5.jpg sketch.
+ * Builds the continuous SVG path bridging the left squircle tray across the 10dp gutter
+ * to the circular close tab anchored in the 48dp right control rail.
+ *
+ * Left zone width = containerWidth - CONTROL_RAIL_WIDTH - GUTTER_WIDTH.
+ *
+ * For all three expansion directions, the squircle body stays strictly inside
+ * the left zone. Only the connecting neck reaches across the gutter into the active
+ * button slot, ensuring the two inactive circular buttons are never overlapped.
  */
 function buildTraySvgPath(
-  width: number,
-  height: number,
+  containerWidth: number,
+  containerHeight: number,
   anchor: 'mapAppearance' | 'layers' | 'view',
 ): string {
-  const W = Math.max(width, 280);
-  const H = height;
-  const Rb = 22; // Body corner radius
-  const Rt = 22; // Tab radius (44px diameter)
-  const Xt = W - 22; // Tab center X
-  const Xb = W - 40; // Body right edge (overlaps tab by 4px)
+  const W = Math.max(containerWidth, 280);
+  const H = containerHeight;
+  const Wleft = W - CONTROL_RAIL_WIDTH - GUTTER_WIDTH;
+  const Xc = W - 24; // Centre of 44dp button in 48dp rail (W - 48 + 24)
+  const Rb = SQUIRCLE_RADIUS;
+  const Rt = TAB_RADIUS;
 
   if (anchor === 'layers') {
-    // Symmetrical middle-anchored tray (centered around Y = 74)
+    // Symmetrical middle-anchored tray (centred on middle slot Y = 74)
     return [
       `M 0,${Rb}`,
       `A ${Rb},${Rb} 0 0 1 ${Rb},0`,
-      `L ${Xb - Rb},0`,
-      `A ${Rb},${Rb} 0 0 1 ${Xb},${Rb}`,
-      `L ${Xb},46`,
-      `Q ${Xb},52 ${Xb + 6},52`,
-      `A ${Rt},${Rt} 0 0 1 ${Xb + 6},96`,
-      `Q ${Xb},96 ${Xb},102`,
-      `L ${Xb},${H - Rb}`,
-      `A ${Rb},${Rb} 0 0 1 ${Xb - Rb},${H}`,
+      `L ${Wleft - Rb},0`,
+      `A ${Rb},${Rb} 0 0 1 ${Wleft},${Rb}`,
+      `L ${Wleft},44`,
+      `Q ${Wleft},52 ${Wleft + 6},52`,
+      `L ${Xc},52`,
+      `A ${Rt},${Rt} 0 0 1 ${Xc},96`,
+      `L ${Wleft + 6},96`,
+      `Q ${Wleft},96 ${Wleft},104`,
+      `L ${Wleft},${H - Rb}`,
+      `A ${Rb},${Rb} 0 0 1 ${Wleft - Rb},${H}`,
       `L ${Rb},${H}`,
       `A ${Rb},${Rb} 0 0 1 0,${H - Rb}`,
       'Z',
@@ -83,30 +89,32 @@ function buildTraySvgPath(
   }
 
   if (anchor === 'mapAppearance') {
-    // Top-anchored tray (top edge aligned straight with top control)
+    // Top-anchored tray (expands leftward and downward; top edge aligned straight with top slot Y = 0)
     return [
       `M 0,${Rb}`,
       `A ${Rb},${Rb} 0 0 1 ${Rb},0`,
-      `L ${Xt},0`,
-      `A ${Rt},${Rt} 0 0 1 ${Xb + 6},44`,
-      `Q ${Xb},44 ${Xb},50`,
-      `L ${Xb},${H - Rb}`,
-      `A ${Rb},${Rb} 0 0 1 ${Xb - Rb},${H}`,
+      `L ${Xc},0`,
+      `A ${Rt},${Rt} 0 0 1 ${Xc},44`,
+      `L ${Wleft + 6},44`,
+      `Q ${Wleft},44 ${Wleft},52`,
+      `L ${Wleft},${H - Rb}`,
+      `A ${Rb},${Rb} 0 0 1 ${Wleft - Rb},${H}`,
       `L ${Rb},${H}`,
       `A ${Rb},${Rb} 0 0 1 0,${H - Rb}`,
       'Z',
     ].join(' ');
   }
 
-  // Bottom-anchored tray (bottom edge aligned straight with bottom control)
+  // Bottom-anchored tray (expands leftward and upward; bottom edge aligned straight with bottom slot Y = 148)
   return [
     `M 0,${Rb}`,
     `A ${Rb},${Rb} 0 0 1 ${Rb},0`,
-    `L ${Xb - Rb},0`,
-    `A ${Rb},${Rb} 0 0 1 ${Xb},${Rb}`,
-    `L ${Xb},98`,
-    `Q ${Xb},104 ${Xb + 6},104`,
-    `A ${Rt},${Rt} 0 0 1 ${Xt},${H}`,
+    `L ${Wleft - Rb},0`,
+    `A ${Rb},${Rb} 0 0 1 ${Wleft},${Rb}`,
+    `L ${Wleft},96`,
+    `Q ${Wleft},104 ${Wleft + 6},104`,
+    `L ${Xc},104`,
+    `A ${Rt},${Rt} 0 0 1 ${Xc},148`,
     `L ${Rb},${H}`,
     `A ${Rb},${Rb} 0 0 1 0,${H - Rb}`,
     'Z',
@@ -116,32 +124,12 @@ function buildTraySvgPath(
 export function AreaCoveredScreen({
   onBack,
   theme: propTheme,
-  onToggleTheme,
 }: AreaCoveredScreenProps) {
   const shouldReduceMotion = useReducedMotion();
 
-  // Support app theme mode (light / dark)
-  const [themeMode, setThemeMode] = useState<UiTheme>(() => {
-    return propTheme ?? readStoredUiTheme();
-  });
-
-  useEffect(() => {
-    if (propTheme) {
-      setThemeMode(propTheme);
-    }
-  }, [propTheme]);
-
-  const isDark = themeMode === 'dark';
-
-  function handleToggleMode() {
-    if (onToggleTheme) {
-      onToggleTheme();
-    } else {
-      const nextTheme = themeMode === 'dark' ? 'light' : 'dark';
-      setThemeMode(nextTheme);
-      applyUiThemeToDocument(nextTheme);
-    }
-  }
+  // Active theme based on props or stored theme
+  const activeTheme = propTheme ?? readStoredUiTheme();
+  const isDark = activeTheme === 'dark';
 
   // Core toolbar state (mutually exclusive)
   const [activeToolbar, setActiveToolbar] =
@@ -170,20 +158,25 @@ export function AreaCoveredScreen({
     null,
   );
 
-  // Tray container width measurement for accurate responsive SVG neck rendering
-  const trayContainerRef = useRef<HTMLDivElement>(null);
-  const [trayWidth, setTrayWidth] = useState(360);
+  // Dynamic layout measurement to enforce strict two-column sizing
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(360);
 
   useEffect(() => {
-    function updateWidth() {
-      if (trayContainerRef.current) {
-        setTrayWidth(trayContainerRef.current.clientWidth);
+    function updateMeasurements() {
+      if (containerRef.current) {
+        setContainerWidth(containerRef.current.clientWidth);
       }
     }
-    updateWidth();
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
+    updateMeasurements();
+    window.addEventListener('resize', updateMeasurements);
+    return () => window.removeEventListener('resize', updateMeasurements);
   }, []);
+
+  const leftZoneWidth = Math.max(
+    containerWidth - CONTROL_RAIL_WIDTH - GUTTER_WIDTH,
+    180,
+  );
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -499,7 +492,7 @@ export function AreaCoveredScreen({
             </div>
           </div>
 
-          {/* Overlaid secondary-screen header matching Settings/Profile contract */}
+          {/* Overlaid secondary-screen header — strictly back button, title, and blank spacer */}
           <header
             data-area-covered-header
             className="pointer-events-none relative z-10 grid grid-cols-[44px_1fr_44px] items-center px-4 pt-3.5 pb-2.5"
@@ -518,36 +511,16 @@ export function AreaCoveredScreen({
               <ArrowLeft className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
             </button>
 
-            <h1
-              className={`truncate px-2 text-center text-[17px] font-semibold leading-tight drop-shadow-[0_1px_6px_rgba(0,0,0,0.8)] ${
-                isDark ? 'text-[#E8EAED]' : 'text-[#FFFFFF]'
-              }`}
-            >
+            <h1 className="truncate px-2 text-center text-[17px] font-semibold leading-tight text-[#E8EAED] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
               Area Covered
             </h1>
 
-            {/* Quick theme toggle in upper-right slot */}
-            <button
-              type="button"
-              data-testid="area-covered-theme-toggle"
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              onClick={handleToggleMode}
-              className={`circle-control pointer-events-auto flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border shadow-[0_4px_14px_rgba(0,0,0,0.3)] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                isDark
-                  ? 'border-[rgba(255,255,255,0.12)] bg-[#303134]/95 text-[#E8EAED] hover:bg-[#3C4043] focus-visible:outline-[#E8EAED]'
-                  : 'border-[rgba(32,33,36,0.12)] bg-[#FFFFFF]/95 text-[#202124] hover:bg-[#F1F3F4] focus-visible:outline-[#202124]'
-              }`}
-            >
-              {isDark ? (
-                <Sun className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-              )}
-            </button>
+            {/* Empty spacer maintaining header geometry without unrequested controls */}
+            <span aria-hidden="true" className="h-[44px] w-[44px] shrink-0" />
           </header>
         </div>
 
-        {/* Bottom ~30% region: Coverage Summary dock with 3 expanding squircle trays */}
+        {/* Bottom ~30% region: Coverage Summary dock with strictly separated two horizontal zones */}
         <section
           data-area-covered-summary
           aria-label="Coverage Summary"
@@ -557,170 +530,184 @@ export function AreaCoveredScreen({
               : 'border-[rgba(32,33,36,0.12)] bg-[#F4F5F6]'
           }`}
         >
-          {/* Inner container with 148px height matching the 3 controls of 44dp + 8dp gaps */}
+          {/* Main parent container */}
           <div
-            ref={trayContainerRef}
+            ref={containerRef}
             className="relative flex h-[148px] w-full items-stretch"
           >
-            {/* 1. Default Left Summary Information (fades & collapses when any tray expands) */}
-            <motion.div
-              data-area-covered-info-column
-              initial={false}
-              animate={
-                activeToolbar === 'none'
-                  ? { opacity: 1, scale: 1, x: 0 }
-                  : { opacity: 0, scale: 0.96, x: -12 }
-              }
-              transition={transitionConfig}
-              className={`flex h-full w-[calc(100%-54px)] min-w-0 flex-col justify-between pr-2 ${
-                activeToolbar !== 'none' ? 'pointer-events-none' : ''
-              }`}
+            {/* 1. LEFT ZONE: Expanding tray body & summary information (strictly bounded by leftZoneWidth) */}
+            <div
+              data-area-covered-left-zone
+              className="relative flex-1 min-w-0 h-full"
             >
-              <h2
-                className={`text-[14px] font-semibold leading-tight tracking-[-0.01em] ${
-                  isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
+              {/* Default Left Summary Information (smoothly fades when tray expands) */}
+              <motion.div
+                data-area-covered-info-column
+                initial={false}
+                animate={
+                  activeToolbar === 'none'
+                    ? { opacity: 1, scale: 1, x: 0 }
+                    : { opacity: 0, scale: 0.96, x: -12 }
+                }
+                transition={transitionConfig}
+                className={`flex h-full w-full flex-col justify-between ${
+                  activeToolbar !== 'none' ? 'pointer-events-none' : ''
                 }`}
               >
-                {AREA_COVERED_SUMMARY.heading}
-              </h2>
-
-              {/* Two compact metric cards side by side */}
-              <div className="mt-1.5 grid grid-cols-2 gap-[8px]">
-                <div
-                  className={`flex h-[56px] flex-col items-center justify-center rounded-[12px] border px-[8px] py-[6px] text-center ${
-                    isDark
-                      ? 'border-[rgba(255,255,255,0.1)] bg-[#303134]'
-                      : 'border-[rgba(32,33,36,0.1)] bg-[#FFFFFF]'
+                <h2
+                  className={`text-[14px] font-semibold leading-tight tracking-[-0.01em] ${
+                    isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
                   }`}
                 >
-                  <div className="flex items-baseline justify-center gap-1.5">
+                  {AREA_COVERED_SUMMARY.heading}
+                </h2>
+
+                {/* Two compact metric cards side by side */}
+                <div className="mt-1.5 grid grid-cols-2 gap-[8px]">
+                  <div
+                    className={`flex h-[56px] flex-col items-center justify-center rounded-[12px] border px-[8px] py-[6px] text-center ${
+                      isDark
+                        ? 'border-[rgba(255,255,255,0.1)] bg-[#303134]'
+                        : 'border-[rgba(32,33,36,0.1)] bg-[#FFFFFF]'
+                    }`}
+                  >
+                    <div className="flex items-baseline justify-center gap-1.5">
+                      <span
+                        className={`font-mono-tabular text-[19px] font-semibold leading-none ${
+                          isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
+                        }`}
+                      >
+                        {AREA_COVERED_SUMMARY.routesCount}
+                      </span>
+                      <span
+                        className={`font-mono-tabular text-[10px] font-medium leading-none ${
+                          isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
+                        }`}
+                      >
+                        {AREA_COVERED_SUMMARY.routesSubreadout}
+                      </span>
+                    </div>
+                    <span
+                      className={`mt-1 truncate text-[11px] font-medium leading-none ${
+                        isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
+                      }`}
+                    >
+                      Routes
+                    </span>
+                  </div>
+
+                  <div
+                    className={`flex h-[56px] flex-col items-center justify-center rounded-[12px] border px-[8px] py-[6px] text-center ${
+                      isDark
+                        ? 'border-[rgba(255,255,255,0.1)] bg-[#303134]'
+                        : 'border-[rgba(32,33,36,0.1)] bg-[#FFFFFF]'
+                    }`}
+                  >
                     <span
                       className={`font-mono-tabular text-[19px] font-semibold leading-none ${
                         isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
                       }`}
                     >
-                      {AREA_COVERED_SUMMARY.routesCount}
+                      {AREA_COVERED_SUMMARY.areasVisitedCount}
                     </span>
                     <span
-                      className={`font-mono-tabular text-[10px] font-medium leading-none ${
+                      className={`mt-1 truncate text-[11px] font-medium leading-none ${
                         isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
                       }`}
                     >
-                      {AREA_COVERED_SUMMARY.routesSubreadout}
+                      Areas Visited
                     </span>
                   </div>
-                  <span
-                    className={`mt-1 truncate text-[11px] font-medium leading-none ${
-                      isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
-                    }`}
-                  >
-                    Routes
-                  </span>
                 </div>
 
+                {/* Activity information row */}
                 <div
-                  className={`flex h-[56px] flex-col items-center justify-center rounded-[12px] border px-[8px] py-[6px] text-center ${
+                  className={`mt-[6px] grid h-[52px] grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] items-center gap-2 rounded-[12px] border p-[8px] ${
                     isDark
                       ? 'border-[rgba(255,255,255,0.1)] bg-[#303134]'
                       : 'border-[rgba(32,33,36,0.1)] bg-[#FFFFFF]'
                   }`}
                 >
-                  <span
-                    className={`font-mono-tabular text-[19px] font-semibold leading-none ${
-                      isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
-                    }`}
-                  >
-                    {AREA_COVERED_SUMMARY.areasVisitedCount}
-                  </span>
-                  <span
-                    className={`mt-1 truncate text-[11px] font-medium leading-none ${
-                      isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
-                    }`}
-                  >
-                    Areas Visited
-                  </span>
-                </div>
-              </div>
-
-              {/* Activity information row */}
-              <div
-                className={`mt-[6px] grid h-[52px] grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] items-center gap-2 rounded-[12px] border p-[8px] ${
-                  isDark
-                    ? 'border-[rgba(255,255,255,0.1)] bg-[#303134]'
-                    : 'border-[rgba(32,33,36,0.1)] bg-[#FFFFFF]'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Clock
-                    className={`h-4 w-4 shrink-0 ${
-                      isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
-                    }`}
-                    strokeWidth={1.85}
-                    aria-hidden="true"
-                  />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <span
-                      className={`truncate text-[10px] font-medium leading-tight ${
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Clock
+                      className={`h-4 w-4 shrink-0 ${
                         isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
                       }`}
-                    >
-                      Last Activity
-                    </span>
-                    <span
-                      className={`truncate text-[12px] font-semibold leading-tight ${
-                        isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
-                      }`}
-                    >
-                      {AREA_COVERED_SUMMARY.lastActivityValue}
-                    </span>
+                      strokeWidth={1.85}
+                      aria-hidden="true"
+                    />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span
+                        className={`truncate text-[10px] font-medium leading-tight ${
+                          isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
+                        }`}
+                      >
+                        Last Activity
+                      </span>
+                      <span
+                        className={`truncate text-[12px] font-semibold leading-tight ${
+                          isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
+                        }`}
+                      >
+                        {AREA_COVERED_SUMMARY.lastActivityValue}
+                      </span>
+                    </div>
                   </div>
-                </div>
 
-                <div
-                  aria-hidden="true"
-                  className={`h-7 w-px ${
-                    isDark
-                      ? 'bg-[rgba(255,255,255,0.1)]'
-                      : 'bg-[rgba(32,33,36,0.1)]'
-                  }`}
-                />
-
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <MapPin
-                    className={`h-4 w-4 shrink-0 ${
-                      isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
-                    }`}
-                    strokeWidth={1.85}
+                  <div
                     aria-hidden="true"
+                    className={`h-7 w-px ${
+                      isDark
+                        ? 'bg-[rgba(255,255,255,0.1)]'
+                        : 'bg-[rgba(32,33,36,0.1)]'
+                    }`}
                   />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <span
-                      className={`truncate text-[10px] font-medium leading-tight ${
+
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <MapPin
+                      className={`h-4 w-4 shrink-0 ${
                         isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
                       }`}
-                    >
-                      Selected Area
-                    </span>
-                    <span
-                      className={`font-mono-tabular truncate text-[12px] font-semibold leading-tight ${
-                        isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
-                      }`}
-                    >
-                      {selectedPin
-                        ? selectedPin.areaLabel
-                        : AREA_COVERED_SUMMARY.unselectedAreaValue}
-                    </span>
+                      strokeWidth={1.85}
+                      aria-hidden="true"
+                    />
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span
+                        className={`truncate text-[10px] font-medium leading-tight ${
+                          isDark ? 'text-[#9AA0A6]' : 'text-[#5F6368]'
+                        }`}
+                      >
+                        Selected Area
+                      </span>
+                      <span
+                        className={`font-mono-tabular truncate text-[12px] font-semibold leading-tight ${
+                          isDark ? 'text-[#E8EAED]' : 'text-[#202124]'
+                        }`}
+                      >
+                        {selectedPin
+                          ? selectedPin.areaLabel
+                          : AREA_COVERED_SUMMARY.unselectedAreaValue}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </motion.div>
+              </motion.div>
+            </div>
 
-            {/* 2. Three Stationary Circular Controls on the Far Right */}
+            {/* GUTTER: Strictly enforces 10dp horizontal separation between left body and right rail */}
             <div
-              data-area-covered-controls-column
-              className="absolute right-0 top-0 bottom-0 flex w-[44px] flex-col justify-between"
+              className="w-[10px] shrink-0"
+              style={{ width: GUTTER_WIDTH }}
+              aria-hidden="true"
+            />
+
+            {/* 2. RIGHT ZONE: Fixed 48dp Control Rail maintaining original button positions & centres */}
+            <div
+              data-area-covered-control-rail
+              className="relative w-[48px] shrink-0 h-full flex flex-col justify-between items-center"
+              style={{ width: CONTROL_RAIL_WIDTH }}
             >
-              {/* Button 1: Globe / Map Appearance */}
+              {/* Slot 1: Globe / Map Appearance */}
               {activeToolbar !== 'mapAppearance' ? (
                 <button
                   type="button"
@@ -741,10 +728,22 @@ export function AreaCoveredScreen({
                   />
                 </button>
               ) : (
-                <div className="h-[44px] w-[44px]" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-testid="close-mapAppearance"
+                  aria-label="Close Map Appearance toolbar"
+                  onClick={() => setActiveToolbar('none')}
+                  className={`circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    isDark
+                      ? 'text-[#E8EAED] hover:bg-[#3C4043]/50 focus-visible:outline-[#E8EAED]'
+                      : 'text-[#202124] hover:bg-[#E9ECEF]/50 focus-visible:outline-[#202124]'
+                  }`}
+                >
+                  <X className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
+                </button>
               )}
 
-              {/* Button 2: Layers / Field Intelligence Overlays */}
+              {/* Slot 2: Layers / Field Intelligence Overlays */}
               {activeToolbar !== 'layers' ? (
                 <button
                   type="button"
@@ -765,10 +764,22 @@ export function AreaCoveredScreen({
                   />
                 </button>
               ) : (
-                <div className="h-[44px] w-[44px]" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-testid="close-layers"
+                  aria-label="Close Layers toolbar"
+                  onClick={() => setActiveToolbar('none')}
+                  className={`circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    isDark
+                      ? 'text-[#E8EAED] hover:bg-[#3C4043]/50 focus-visible:outline-[#E8EAED]'
+                      : 'text-[#202124] hover:bg-[#E9ECEF]/50 focus-visible:outline-[#202124]'
+                  }`}
+                >
+                  <X className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
+                </button>
               )}
 
-              {/* Button 3: Cube / View and Perspective */}
+              {/* Slot 3: Cube / View and Perspective */}
               {activeToolbar !== 'view' ? (
                 <button
                   type="button"
@@ -789,30 +800,42 @@ export function AreaCoveredScreen({
                   />
                 </button>
               ) : (
-                <div className="h-[44px] w-[44px]" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-testid="close-view"
+                  aria-label="Close View toolbar"
+                  onClick={() => setActiveToolbar('none')}
+                  className={`circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                    isDark
+                      ? 'text-[#E8EAED] hover:bg-[#3C4043]/50 focus-visible:outline-[#E8EAED]'
+                      : 'text-[#202124] hover:bg-[#E9ECEF]/50 focus-visible:outline-[#202124]'
+                  }`}
+                >
+                  <X className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
+                </button>
               )}
             </div>
 
-            {/* 3. The Active Expanding Squircle Tray with Integrated Circular Close Tab */}
+            {/* 3. ACTIVE EXPANDED TRAY (Continuous component: Left body → Connecting neck → Circular × tab) */}
             <AnimatePresence initial={false}>
               {activeToolbar !== 'none' ? (
                 <motion.div
                   key={`tray-${activeToolbar}`}
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
                   transition={transitionConfig}
-                  className="absolute inset-0 z-20 flex"
+                  className="absolute inset-0 z-20 pointer-events-none"
                 >
-                  {/* Unified SVG backdrop creating the continuous squircle + neck + circular tab */}
+                  {/* Continuous SVG background containing body, neck, and close tab outline */}
                   <svg
-                    className="absolute inset-0 h-full w-full pointer-events-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.35)]"
-                    viewBox={`0 0 ${trayWidth} 148`}
+                    className="absolute inset-0 h-full w-full pointer-events-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.3)]"
+                    viewBox={`0 0 ${containerWidth} 148`}
                     preserveAspectRatio="none"
                     aria-hidden="true"
                   >
                     <path
-                      d={buildTraySvgPath(trayWidth, 148, activeToolbar)}
+                      d={buildTraySvgPath(containerWidth, 148, activeToolbar)}
                       fill={isDark ? '#28292D' : '#FFFFFF'}
                       stroke={
                         isDark
@@ -823,8 +846,11 @@ export function AreaCoveredScreen({
                     />
                   </svg>
 
-                  {/* Tray Content Region inside the squircle body (left 0 to right 46px) */}
-                  <div className="relative z-10 flex h-full w-[calc(100%-46px)] flex-col justify-center px-3 py-2">
+                  {/* Tray Content Region strictly restricted to leftZoneWidth */}
+                  <div
+                    className="pointer-events-auto absolute left-0 top-0 bottom-0 flex flex-col justify-center px-2.5 py-2"
+                    style={{ width: leftZoneWidth }}
+                  >
                     {/* A. Globe — Top-Anchored Tray: 2×2 Map Appearance Grid */}
                     {activeToolbar === 'mapAppearance' ? (
                       <div
@@ -840,7 +866,7 @@ export function AreaCoveredScreen({
                               aria-label={`Select ${style.label} map style`}
                               aria-pressed={isSelected}
                               onClick={() => setMapStyle(style.id)}
-                              className={`flex h-[58px] items-center gap-2.5 rounded-[14px] border px-3 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                              className={`flex h-[58px] items-center gap-2.5 rounded-[14px] border px-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 ${
                                 isSelected
                                   ? isDark
                                     ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -862,12 +888,12 @@ export function AreaCoveredScreen({
                                         : 'bg-[#9AA0A6]'
                                 }`}
                               />
-                              <div className="flex flex-col text-left">
-                                <span className="text-[12px] font-semibold leading-tight">
+                              <div className="flex flex-col text-left min-w-0">
+                                <span className="text-[12px] font-semibold leading-tight whitespace-nowrap">
                                   {style.label}
                                 </span>
                                 <span
-                                  className={`text-[10px] leading-tight ${
+                                  className={`text-[10px] leading-tight whitespace-nowrap ${
                                     isSelected
                                       ? isDark
                                         ? 'text-[#3C4043]'
@@ -892,7 +918,7 @@ export function AreaCoveredScreen({
                       </div>
                     ) : null}
 
-                    {/* B. Layers — Middle-Anchored Tray: 5 Overlay Options exactly arranged */}
+                    {/* B. Layers — Middle-Anchored Tray: 5 Overlay Options (zero text truncation) */}
                     {activeToolbar === 'layers' ? (
                       <div
                         data-tray-content="layers"
@@ -905,7 +931,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle Routes"
                             aria-pressed={overlayVisibility.routes}
                             onClick={() => toggleOverlay('routes')}
-                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 ${
                               overlayVisibility.routes
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -915,8 +941,8 @@ export function AreaCoveredScreen({
                                   : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF]'
                             }`}
                           >
-                            <RouteIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                            <span className="truncate">Routes</span>
+                            <RouteIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                            <span className="whitespace-nowrap shrink-0">Routes</span>
                           </button>
 
                           <button
@@ -924,7 +950,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle Recorded Pins"
                             aria-pressed={overlayVisibility.recordedPins}
                             onClick={() => toggleOverlay('recordedPins')}
-                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 ${
                               overlayVisibility.recordedPins
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -934,8 +960,8 @@ export function AreaCoveredScreen({
                                   : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF]'
                             }`}
                           >
-                            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                            <span className="truncate">Recorded Pins</span>
+                            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                            <span className="whitespace-nowrap shrink-0">Recorded Pins</span>
                           </button>
                         </div>
 
@@ -946,7 +972,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle Network"
                             aria-pressed={overlayVisibility.networkStrength}
                             onClick={() => toggleOverlay('networkStrength')}
-                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 ${
                               overlayVisibility.networkStrength
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -956,8 +982,8 @@ export function AreaCoveredScreen({
                                   : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF]'
                             }`}
                           >
-                            <Radio className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                            <span className="truncate">Network</span>
+                            <Radio className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                            <span className="whitespace-nowrap shrink-0">Network</span>
                           </button>
 
                           <button
@@ -965,7 +991,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle House Clusters"
                             aria-pressed={overlayVisibility.houseClusters}
                             onClick={() => toggleOverlay('houseClusters')}
-                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 ${
                               overlayVisibility.houseClusters
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -975,8 +1001,8 @@ export function AreaCoveredScreen({
                                   : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF]'
                             }`}
                           >
-                            <Building2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                            <span className="truncate">House Clusters</span>
+                            <Building2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                            <span className="whitespace-nowrap shrink-0">House Clusters</span>
                           </button>
                         </div>
 
@@ -987,7 +1013,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle Coverage"
                             aria-pressed={overlayVisibility.coverageAreas}
                             onClick={() => toggleOverlay('coverageAreas')}
-                            className={`flex h-[38px] w-1/2 items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[38px] w-1/2 items-center justify-center gap-1.5 rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 ${
                               overlayVisibility.coverageAreas
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -997,8 +1023,8 @@ export function AreaCoveredScreen({
                                   : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF]'
                             }`}
                           >
-                            <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                            <span className="truncate">Coverage</span>
+                            <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+                            <span className="whitespace-nowrap shrink-0">Coverage</span>
                           </button>
                         </div>
                       </div>
@@ -1084,14 +1110,14 @@ export function AreaCoveredScreen({
                             type="button"
                             aria-label="Reset North"
                             onClick={handleResetOrientation}
-                            className={`flex h-[42px] items-center justify-center gap-1.5 rounded-[12px] border px-3 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[42px] items-center justify-center gap-1.5 rounded-[12px] border px-2.5 text-[11px] font-semibold transition-colors duration-150 ${
                               isDark
                                 ? 'border-[rgba(255,255,255,0.08)] bg-[#303134] text-[#BDC1C6] hover:bg-[#3C4043] hover:text-[#E8EAED]'
                                 : 'border-[rgba(32,33,36,0.08)] bg-[#F1F3F4] text-[#5F6368] hover:bg-[#E9ECEF] hover:text-[#202124]'
                             }`}
                           >
                             <Compass className="h-4 w-4 shrink-0" strokeWidth={2} />
-                            <span>Reset North</span>
+                            <span className="whitespace-nowrap">Reset North</span>
                           </button>
 
                           <button
@@ -1099,7 +1125,7 @@ export function AreaCoveredScreen({
                             aria-label="Toggle Exploded Mode"
                             aria-pressed={explodedMode}
                             onClick={() => setExplodedMode((prev) => !prev)}
-                            className={`flex h-[42px] items-center justify-center gap-1.5 rounded-[12px] border px-3 text-[11px] font-semibold transition-colors duration-150 ${
+                            className={`flex h-[42px] items-center justify-center gap-1.5 rounded-[12px] border px-2.5 text-[11px] font-semibold transition-colors duration-150 ${
                               explodedMode
                                 ? isDark
                                   ? 'border-[#E8EAED] bg-[#E8EAED] text-[#202124]'
@@ -1110,39 +1136,11 @@ export function AreaCoveredScreen({
                             }`}
                           >
                             <Layers className="h-4 w-4 shrink-0" strokeWidth={2} />
-                            <span>Exploded</span>
+                            <span className="whitespace-nowrap">Exploded</span>
                           </button>
                         </div>
                       </div>
                     ) : null}
-                  </div>
-
-                  {/* Integrated Circular Close Tab on the Far Right */}
-                  <div
-                    className="absolute right-0 flex w-[44px] items-center justify-center"
-                    style={{
-                      top:
-                        activeToolbar === 'mapAppearance'
-                          ? 0
-                          : activeToolbar === 'layers'
-                            ? 52
-                            : 104,
-                      height: 44,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      data-testid={`close-${activeToolbar}`}
-                      aria-label="Close toolbar"
-                      onClick={() => setActiveToolbar('none')}
-                      className={`circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                        isDark
-                          ? 'text-[#E8EAED] hover:bg-[#3C4043]/50 focus-visible:outline-[#E8EAED]'
-                          : 'text-[#202124] hover:bg-[#E9ECEF]/50 focus-visible:outline-[#202124]'
-                      }`}
-                    >
-                      <X className="h-5 w-5" strokeWidth={2.4} aria-hidden="true" />
-                    </button>
                   </div>
                 </motion.div>
               ) : null}
