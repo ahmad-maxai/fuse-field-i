@@ -122,3 +122,49 @@ export const AREA_COVERED_SUMMARY = {
   lastActivityValue: 'Today',
   unselectedAreaValue: '...',
 } as const;
+
+export type AreaCoveredActiveToolbar =
+  | 'none'
+  | 'mapAppearance'
+  | 'layers'
+  | 'view';
+
+export type AreaCoveredMapStyleId =
+  | 'default'
+  | 'street'
+  | 'terrain'
+  | 'satellite';
+
+export type AreaCoveredOverlayId =
+  | 'routes'
+  | 'recordedPins'
+  | 'networkStrength'
+  | 'houseClusters'
+  | 'coverageAreas';
+
+export interface AreaCoveredMapStyleOption {
+  id: AreaCoveredMapStyleId;
+  label: string;
+}
+
+export const AREA_COVERED_MAP_STYLES: readonly AreaCoveredMapStyleOption[] = [
+  { id: 'default', label: 'Default' },
+  { id: 'street', label: 'Street' },
+  { id: 'terrain', label: 'Terrain' },
+  { id: 'satellite', label: 'Satellite' },
+] as const;
+
+export interface AreaCoveredOverlayOption {
+  id: AreaCoveredOverlayId;
+  label: string;
+  defaultVisible: boolean;
+}
+
+export const AREA_COVERED_OVERLAY_OPTIONS: readonly AreaCoveredOverlayOption[] = [
+  { id: 'routes', label: 'Routes', defaultVisible: true },
+  { id: 'recordedPins', label: 'Recorded Pins', defaultVisible: true },
+  { id: 'networkStrength', label: 'Network Strength', defaultVisible: false },
+  { id: 'houseClusters', label: 'House Clusters', defaultVisible: false },
+  { id: 'coverageAreas', label: 'Coverage Areas', defaultVisible: true },
+] as const;
+
