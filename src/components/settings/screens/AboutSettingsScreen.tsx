@@ -1,4 +1,5 @@
 import { ABOUT_APP_METADATA } from '../../../data/settingsContent';
+import { FieldIBrandMark } from '../../ui';
 import {
   SettingsExpandableRow,
   SettingsInfoRow,
@@ -9,6 +10,18 @@ import {
 export function AboutSettingsScreen() {
   return (
     <>
+      <div className="squircle-card flex items-center gap-3.5 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-4 py-3.5">
+        <FieldIBrandMark size={44} className="border border-[rgba(255,255,255,0.1)]" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[16px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+            {ABOUT_APP_METADATA.applicationName}
+          </p>
+          <p className="font-mono-tabular mt-0.5 truncate text-[11.5px] text-[var(--clipmax-fg-muted)]">
+            {ABOUT_APP_METADATA.shortName} v{ABOUT_APP_METADATA.version}
+          </p>
+        </div>
+      </div>
+
       <SettingsPrototypeNote>
         Application details reflect verified project metadata. Formal licensing
         and published legal documents are pending release configuration.

@@ -191,6 +191,7 @@ export default function App() {
 
   const handleViewAnalytics = useCallback(() => {
     setSelectedSessionId(null);
+    setAnalyticsPreviewTarget(null);
     setActiveDestination('analytics');
   }, []);
 
@@ -313,7 +314,10 @@ export default function App() {
 
             <DestinationShellPanel
               activeDestination={activeDestination}
-              onSelectDestination={setActiveDestination}
+              onSelectDestination={(dest) => {
+                setAnalyticsPreviewTarget(null);
+                setActiveDestination(dest);
+              }}
               selectedDateId={selectedDateId}
               onSelectDate={setSelectedDateId}
               selectedStyle={selectedStyle}
@@ -331,7 +335,9 @@ export default function App() {
               sessions={sessions}
               onSelectSession={setSelectedSessionId}
               onOpenNewSession={handleOpenNewSession}
+              analyticsPreviewTarget={analyticsPreviewTarget}
               onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
+              onCloseAnalyticsSecondary={() => setAnalyticsPreviewTarget(null)}
             />
           </>
         ) : null}
@@ -361,7 +367,7 @@ export default function App() {
               theme={theme}
               onBack={() => setAnalyticsPreviewTarget(null)}
             />
-          ) : analyticsPreviewTarget ? (
+          ) : analyticsPreviewTarget && analyticsPreviewTarget !== 'pins' ? (
             <AnalyticsPlaceholderOverlay
               key={`analytics-preview-${analyticsPreviewTarget}`}
               target={analyticsPreviewTarget}

@@ -1,8 +1,8 @@
-import { Info } from 'lucide-react';
 import type {
   SettingsCategoryId,
   SettingsCategoryItem,
 } from '../../data/settingsCategories';
+import { FieldIBrandMark } from '../ui';
 
 export interface SettingsFooterProps {
   item: SettingsCategoryItem;
@@ -17,11 +17,7 @@ export function SettingsFooter({ item, onSelect }: SettingsFooterProps) {
         onClick={() => onSelect?.(item.id)}
         className="squircle-row mx-auto flex min-h-[44px] w-full items-center justify-center gap-2 px-4 py-1.5 text-center text-[14px] font-medium text-[var(--clipmax-fg-muted)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] hover:text-[var(--clipmax-fg-primary)] active:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
       >
-        <Info
-          className="h-[17px] w-[17px] shrink-0"
-          strokeWidth={1.85}
-          aria-hidden="true"
-        />
+        <FieldIBrandMark size={18} />
         <span>{item.label}</span>
       </button>
     </footer>

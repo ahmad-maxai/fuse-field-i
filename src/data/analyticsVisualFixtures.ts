@@ -167,3 +167,83 @@ export const AREA_COVERED_OVERLAY_OPTIONS: readonly AreaCoveredOverlayOption[] =
   { id: 'coverageAreas', label: 'Coverage' },
 ] as const;
 
+export type PinCategoryFilterId = 'all' | 'observation' | 'contact' | 'photo';
+
+export type PinRecordCategory = Exclude<PinCategoryFilterId, 'all'>;
+
+export interface PinFilterOption {
+  id: PinCategoryFilterId;
+  label: string;
+}
+
+export const PINS_FILTER_OPTIONS: readonly PinFilterOption[] = [
+  { id: 'all', label: 'All' },
+  { id: 'observation', label: 'Observations' },
+  { id: 'contact', label: 'Contacts' },
+  { id: 'photo', label: 'Photos' },
+] as const;
+
+export interface PinRecordFixture {
+  id: string;
+  title: string;
+  description: string;
+  timestampLabel: string;
+  category: PinRecordCategory;
+  categoryLabel: string;
+  /** Explicitly marks illustrative UI preview data (not live recorded field records). */
+  isIllustrativePreview: true;
+}
+
+/**
+ * Illustrative UI preview records demonstrating the Pins information hierarchy.
+ * These are not live stored user records, and deferred attachments are intentionally excluded.
+ */
+export const PINS_PREVIEW_RECORDS: readonly PinRecordFixture[] = [
+  {
+    id: 'preview-pin-1',
+    title: 'Water point condition',
+    description: 'Pump operational; surrounding area needs drainage inspection.',
+    timestampLabel: 'Today · 10:42',
+    category: 'observation',
+    categoryLabel: 'Observation',
+    isIllustrativePreview: true,
+  },
+  {
+    id: 'preview-pin-2',
+    title: 'Community contact',
+    description: 'Local coordinator details noted for follow-up visit.',
+    timestampLabel: 'Yesterday',
+    category: 'contact',
+    categoryLabel: 'Contact',
+    isIllustrativePreview: true,
+  },
+  {
+    id: 'preview-pin-3',
+    title: 'Road access observation',
+    description: 'Surface damage noted near the north corridor junction.',
+    timestampLabel: '26 Dec',
+    category: 'observation',
+    categoryLabel: 'Observation',
+    isIllustrativePreview: true,
+  },
+  {
+    id: 'preview-pin-4',
+    title: 'Corridor reference frame',
+    description: 'Unpaved approach road framing flagged during preview.',
+    timestampLabel: '25 Dec',
+    category: 'photo',
+    categoryLabel: 'Photo',
+    isIllustrativePreview: true,
+  },
+  {
+    id: 'preview-pin-5',
+    title: 'Settlement boundary checkpoint',
+    description: 'Access point reference logged for corridor mapping.',
+    timestampLabel: '24 Dec',
+    category: 'observation',
+    categoryLabel: 'Observation',
+    isIllustrativePreview: true,
+  },
+] as const;
+
+

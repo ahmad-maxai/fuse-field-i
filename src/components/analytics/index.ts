@@ -14,3 +14,4 @@ export {
   FourCornerExpandIcon,
   type FourCornerExpandIconProps,
 } from './FourCornerExpandIcon';
+export { PinsScreen, type PinsScreenProps } from './PinsScreen';

@@ -1,5 +1,10 @@
 export { Divider, DragHandle } from './Divider';
 export {
+  FIELD_I_LOGO_ASSET,
+  FieldIBrandMark,
+  type FieldIBrandMarkProps,
+} from './FieldIBrandMark';
+export {
   FloatingScrollViewport,
   type FloatingScrollSurface,
   type FloatingScrollViewportProps,

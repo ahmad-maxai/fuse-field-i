@@ -10,7 +10,7 @@ import type { SessionRecord } from '../../data/sessionVisualFixtures';
 import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
 import { Divider, FloatingSurface } from '../ui';
-import { AnalyticsScreen } from '../analytics';
+import { AnalyticsScreen, PinsScreen } from '../analytics';
 import {
   ExplodedLayersDrawer,
   MapAttribution,
@@ -39,7 +39,9 @@ export interface DestinationShellPanelProps {
   sessions: readonly SessionRecord[];
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
+  analyticsPreviewTarget: AnalyticsSecondaryPreviewTarget | null;
   onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
+  onCloseAnalyticsSecondary: () => void;
 }
 
 export function DestinationShellPanel({
@@ -62,7 +64,9 @@ export function DestinationShellPanel({
   sessions,
   onSelectSession,
   onOpenNewSession,
+  analyticsPreviewTarget,
   onOpenAnalyticsSecondary,
+  onCloseAnalyticsSecondary,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
   const isAnalytics = activeDestination === 'analytics';
@@ -141,16 +145,24 @@ export function DestinationShellPanel({
 
               {isAnalytics ? (
                 <motion.div
-                  key="analytics-screen"
+                  key={
+                    analyticsPreviewTarget === 'pins'
+                      ? 'analytics-pins-screen'
+                      : 'analytics-screen'
+                  }
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
                   className="flex min-h-0 flex-1 flex-col"
                 >
-                  <AnalyticsScreen
-                    onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
-                  />
+                  {analyticsPreviewTarget === 'pins' ? (
+                    <PinsScreen onBack={onCloseAnalyticsSecondary} />
+                  ) : (
+                    <AnalyticsScreen
+                      onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
+                    />
+                  )}
                   <Divider />
                 </motion.div>
               ) : null}
