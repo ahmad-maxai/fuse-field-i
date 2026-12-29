@@ -502,14 +502,16 @@ export function AreaCoveredScreen({
         <div
           data-area-covered-map-region
           onClick={handleMapClick}
-          className="relative flex min-h-0 flex-1 w-full flex-col justify-between overflow-hidden bg-[var(--clipmax-bg-main)]"
+          className="relative min-h-0 flex-1 w-full overflow-hidden bg-[var(--clipmax-bg-main)]"
         >
-          {/* Real MapLibre GL JS Canvas */}
-          <div
-            ref={mapHostRef}
-            aria-label="Interactive coverage map"
-            className="absolute inset-0 z-0 h-full w-full"
-          />
+          {/* Real MapLibre GL JS Canvas (wrapped so .maplibregl-map { position: relative } stays inside the map box) */}
+          <div className="pointer-events-auto absolute inset-0 z-0 h-full w-full overflow-hidden">
+            <div
+              ref={mapHostRef}
+              aria-label="Interactive coverage map"
+              className="h-full w-full"
+            />
+          </div>
 
           {/* Safe bundled geographic base imagery shown only if live map tiles/WebGL are unavailable */}
           {liveMapState !== 'ready' ? (
@@ -735,10 +737,16 @@ export function AreaCoveredScreen({
               : null}
           </div>
 
-          {/* Transparent Overlaid Secondary-Screen Header — Back button & centered title only (no theme CTA) */}
+          {/* Restrained top legibility scrim for overlaid header on live satellite/street tiles */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-gradient-to-b from-[#202124]/65 via-[#202124]/25 to-transparent"
+          />
+
+          {/* Floating Overlaid Secondary-Screen Header — Back button & centered title fixed over top of map */}
           <header
             data-area-covered-header
-            className="pointer-events-none relative z-10 grid grid-cols-[44px_1fr_44px] items-center px-3.5 pt-3.5 pb-2"
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 grid grid-cols-[44px_1fr_44px] items-center px-3.5 pt-3.5 pb-2"
           >
             <button
               type="button"
@@ -757,8 +765,8 @@ export function AreaCoveredScreen({
             <span aria-hidden="true" className="h-[44px] w-[44px] shrink-0" />
           </header>
 
-          {/* Bottom Map Status Bar — honest loading/fallback retry & preview data notice */}
-          <div className="pointer-events-none relative z-10 flex items-center justify-between gap-2 px-3 pb-2.5">
+          {/* Bottom Map Status Bar — anchored cleanly over the lower edge of the map */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 px-3 pb-2.5">
             {liveMapState === 'loading' ? (
               <div
                 role="status"
