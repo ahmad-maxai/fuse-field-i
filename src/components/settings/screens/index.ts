@@ -5,7 +5,10 @@ export {
   MapSettingsScreen,
   type MapSettingsScreenProps,
 } from './MapSettingsScreen';
-export { NetworkSettingsScreen } from './NetworkSettingsScreen';
+export {
+  NetworkSettingsScreen,
+  type NetworkSettingsScreenProps,
+} from './NetworkSettingsScreen';
 export { SecuritySettingsScreen } from './SecuritySettingsScreen';
 export { SessionSettingsScreen } from './SessionSettingsScreen';
 export { StorageSettingsScreen } from './StorageSettingsScreen';

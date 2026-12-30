@@ -51,6 +51,10 @@ export interface UseSessionsResult {
       recordedDistanceMeters: number;
     },
   ) => void;
+  updateSessionNetworkMeta: (
+    sessionId: string,
+    networkSampleCount: number,
+  ) => void;
 }
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -341,6 +345,35 @@ export function useSessions(): UseSessionsResult {
     [],
   );
 
+  const updateSessionNetworkMeta = useCallback(
+    (sessionId: string, networkSampleCount: number) => {
+      const current = sessionsRef.current.find((item) => item.id === sessionId);
+      if (!current) return;
+      if (current.linkedData.networkSampleCount === networkSampleCount) {
+        return;
+      }
+
+      const updated: SessionRecord = {
+        ...current,
+        updatedAt: Date.now(),
+        linkedData: {
+          ...current.linkedData,
+          networkSampleCount,
+        },
+      };
+
+      const nextList = sessionsRef.current.map((item) =>
+        item.id === sessionId ? updated : item,
+      );
+      sessionsRef.current = nextList;
+      setSessions(nextList);
+      void saveSession(updated).catch(() => {
+        // Rows remain durably persisted in networkMeasurements store
+      });
+    },
+    [],
+  );
+
   const nextSessionIdentity = useMemo(
     () => getNextSessionIdentity(sessions),
     [sessions],
@@ -365,5 +398,6 @@ export function useSessions(): UseSessionsResult {
     completeSession,
     renameSession,
     updateSessionRecordingMeta,
+    updateSessionNetworkMeta,
   };
 }

@@ -45,6 +45,26 @@ export interface NativeServiceState {
   interruptedOnRestart: boolean;
   backgroundPermission: NativePermissionValue;
   gpsEnabled: boolean;
+  networkMonitoring?: boolean;
+}
+
+export interface NativeNetworkPermissions {
+  networkState: 'granted' | 'denied';
+  wifiState: 'granted' | 'denied';
+  phoneState: 'granted' | 'denied';
+  fineLocation: 'granted' | 'denied';
+}
+
+export interface NativeNetworkSnapshotResult {
+  isMonitoring: boolean;
+  bufferedCount: number;
+  lastMeasurementTimestamp: number;
+  snapshot: Record<string, unknown> | null;
+}
+
+export interface NativeNetworkStatusPayload {
+  status: 'monitoring' | 'stopped' | 'permission-denied' | 'error';
+  message: string | null;
 }
 
 export interface StartNativeRecordingResult {
@@ -72,6 +92,20 @@ interface FieldIRecordingPluginContract {
     maxSequence: number;
   }): Promise<{ removed: number }>;
   getServiceState(): Promise<NativeServiceState>;
+  checkNetworkPermissions(): Promise<NativeNetworkPermissions>;
+  requestNetworkPermissions(): Promise<NativeNetworkPermissions>;
+  setNetworkMonitorPreferences(options: {
+    includeSignalInfo: boolean;
+    includeConnectivityInfo: boolean;
+  }): Promise<{ includeSignalInfo: boolean; includeConnectivityInfo: boolean }>;
+  getNetworkSnapshot(): Promise<NativeNetworkSnapshotResult>;
+  drainBufferedNetworkMeasurements(): Promise<{
+    items: Array<Record<string, unknown>>;
+    maxSequence: number;
+  }>;
+  acknowledgeDrainedNetworkMeasurements(options: {
+    maxSequence: number;
+  }): Promise<{ removed: number }>;
   addListener(
     eventName: 'onGpsSample',
     listenerFunc: (sample: NativeGpsSamplePayload) => void,
@@ -79,6 +113,14 @@ interface FieldIRecordingPluginContract {
   addListener(
     eventName: 'onRecordingStatusChange',
     listenerFunc: (payload: NativeRecordingStatusPayload) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'onNetworkMeasurement',
+    listenerFunc: (measurement: Record<string, unknown>) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'onNetworkStatusChange',
+    listenerFunc: (payload: NativeNetworkStatusPayload) => void,
   ): Promise<PluginListenerHandle>;
 }
 

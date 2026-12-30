@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
+import { X } from 'lucide-react';
 import {
   DEFAULT_MAP_CAMERA,
   INITIAL_EXPLODED_LAYER_VISIBILITY,
@@ -11,10 +12,17 @@ import {
 import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
 import { useSessions } from './hooks/useSessions';
 import { useSessionRecording } from './hooks/useSessionRecording';
+import { useNetworkMonitoring } from './hooks/useNetworkMonitoring';
 import { useFieldPins } from './hooks/useFieldPins';
 import { useQuickCaptureOverlay } from './hooks/useQuickCaptureOverlay';
 import type { FieldPinRecord } from './services/fieldPins';
 import type { AttributionEntry } from './services/mapProvider';
+import {
+  formatConnectivityStateLabel,
+  formatNetworkSignalSummary,
+  formatNetworkTypeLabel,
+} from './services/networkMonitoring';
+import { formatSessionTimeOnly } from './services/sessionLifecycle';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
   applyUiThemeToDocument,
@@ -164,6 +172,7 @@ export default function App() {
     completeSession: handleCompleteSessionRecord,
     renameSession: handleRenameSession,
     updateSessionRecordingMeta,
+    updateSessionNetworkMeta,
   } = useSessions();
   const {
     telemetryBySession,
@@ -260,6 +269,35 @@ export default function App() {
     locateNow: locateDeviceNow,
     dismissNotice: dismissLocationNotice,
   } = useDeviceLocation();
+
+  const {
+    measurements: networkMeasurements,
+    summaryBySession: networkSummaryBySession,
+    networkStrengthGeoJson,
+    monitorState: networkMonitorState,
+    monitorError: networkMonitorError,
+    latestSnapshot: latestNetworkSnapshot,
+    totalCount: totalNetworkCount,
+    totalLocatedCount: totalNetworkLocatedCount,
+    totalUnlocatedCount: totalNetworkUnlocatedCount,
+    preferences: networkPreferences,
+    nativeSupported: networkNativeSupported,
+    permissions: networkPermissions,
+    updatePreferences: updateNetworkPreferences,
+    requestPermissions: requestNetworkPermissions,
+    flushNow: flushNetworkNow,
+    refreshSnapshot: refreshNetworkSnapshot,
+    selectedMapSessionId: selectedNetworkMapSessionId,
+    setSelectedMapSessionId: setSelectedNetworkMapSessionId,
+  } = useNetworkMonitoring({
+    sessions,
+    sessionsLoaded,
+    deviceLocation,
+    onSessionNetworkUpdated: updateSessionNetworkMeta,
+  });
+  const [selectedNetworkId, setSelectedNetworkId] = useState<string | null>(
+    null,
+  );
   const [recenterRequest, setRecenterRequest] =
     useState<MapRecenterRequest | null>(null);
   const recenterSeqRef = useRef(0);
@@ -305,6 +343,29 @@ export default function App() {
       }
     },
     [getRouteBoundsForSession],
+  );
+
+  const handleViewNetworkOnMap = useCallback(
+    (sessionId: string) => {
+      const bounds = getRouteBoundsForSession(sessionId);
+      setSelectedSessionId(null);
+      setAnalyticsPreviewTarget(null);
+      setLayerVisibility((prev) => ({
+        ...prev,
+        'network-strength': true,
+      }));
+      setSelectedNetworkMapSessionId(sessionId);
+      setActiveDestination('map');
+      if (bounds) {
+        routeFocusSeqRef.current += 1;
+        setRouteFocusRequest({
+          id: routeFocusSeqRef.current,
+          sessionId,
+          bounds,
+        });
+      }
+    },
+    [getRouteBoundsForSession, setSelectedNetworkMapSessionId],
   );
 
   const handleOpenCreatePin = useCallback(() => {
@@ -450,9 +511,10 @@ export default function App() {
   const handlePauseSession = useCallback(
     async (sessionId: string) => {
       await stopRecordingForSession(sessionId, 'paused');
+      await flushNetworkNow();
       await handlePauseSessionRecord(sessionId);
     },
-    [handlePauseSessionRecord, stopRecordingForSession],
+    [flushNetworkNow, handlePauseSessionRecord, stopRecordingForSession],
   );
 
   const handleResumeSession = useCallback(
@@ -471,9 +533,10 @@ export default function App() {
   const handleCompleteSession = useCallback(
     async (sessionId: string) => {
       await stopRecordingForSession(sessionId, 'completed');
+      await flushNetworkNow();
       await handleCompleteSessionRecord(sessionId);
     },
-    [handleCompleteSessionRecord, stopRecordingForSession],
+    [flushNetworkNow, handleCompleteSessionRecord, stopRecordingForSession],
   );
 
   const handleRetryRecordingPermission = useCallback(
@@ -497,6 +560,19 @@ export default function App() {
       ? (sessions.find((item) => item.id === selectedPin.sessionId)?.title ??
           'Linked session')
       : null;
+  const selectedNetworkMeasurement = selectedNetworkId
+    ? (networkMeasurements.find((item) => item.id === selectedNetworkId) ??
+        null)
+    : null;
+  const selectedNetworkSessionTitle = selectedNetworkMeasurement
+    ? (sessions.find(
+        (item) => item.id === selectedNetworkMeasurement.sessionId,
+      )?.title ?? 'Field session')
+    : null;
+  const selectedNetworkFilterSessionTitle = selectedNetworkMapSessionId
+    ? (sessions.find((item) => item.id === selectedNetworkMapSessionId)
+        ?.title ?? 'Filtered session')
+    : null;
 
   useEffect(() => {
     applyUiThemeToDocument(theme);
@@ -575,6 +651,8 @@ export default function App() {
           pinsGeoJson={pinsGeoJson}
           pinFocusRequest={pinFocusRequest}
           onSelectPin={handleSelectMapPin}
+          networkStrengthGeoJson={networkStrengthGeoJson}
+          onSelectNetworkMeasurement={setSelectedNetworkId}
           isPickingLocation={isPickingMapLocation}
           onPickLocation={handleMapPickLocation}
         />
@@ -632,6 +710,135 @@ export default function App() {
               />
             ) : null}
 
+            {activeDestination === 'map' &&
+            !isPickingMapLocation &&
+            selectedNetworkMapSessionId &&
+            layerVisibility['network-strength'] ? (
+              <div className="fixed top-[calc(var(--safe-top)+66px)] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-floating)]">
+                <span className="max-w-[200px] truncate">
+                  Network: {selectedNetworkFilterSessionTitle}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Show network measurements from all sessions"
+                  onClick={() => setSelectedNetworkMapSessionId(null)}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={2} />
+                </button>
+              </div>
+            ) : null}
+
+            {activeDestination === 'map' &&
+            !isPickingMapLocation &&
+            selectedNetworkMeasurement ? (
+              <div
+                role="dialog"
+                aria-label="Network measurement details"
+                className="squircle-card fixed inset-x-3 bottom-[calc(var(--safe-bottom)+172px)] z-30 mx-auto w-auto max-w-[360px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] px-4 py-3 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-semibold leading-snug">
+                      {formatNetworkTypeLabel(selectedNetworkMeasurement)}
+                    </p>
+                    <p className="truncate text-[11.5px] text-[var(--clipmax-fg-muted)]">
+                      {selectedNetworkSessionTitle} ·{' '}
+                      {formatSessionTimeOnly(
+                        selectedNetworkMeasurement.timestamp,
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close measurement details"
+                    onClick={() => setSelectedNetworkId(null)}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)]"
+                  >
+                    <X className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11.5px]">
+                  <p>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Signal:{' '}
+                    </span>
+                    <span className="font-mono-tabular font-medium">
+                      {formatNetworkSignalSummary(selectedNetworkMeasurement)}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      State:{' '}
+                    </span>
+                    <span className="font-medium">
+                      {formatConnectivityStateLabel(selectedNetworkMeasurement)}
+                    </span>
+                  </p>
+                  {selectedNetworkMeasurement.operatorName ? (
+                    <p className="truncate">
+                      <span className="text-[var(--clipmax-fg-muted)]">
+                        Operator:{' '}
+                      </span>
+                      <span className="font-medium">
+                        {selectedNetworkMeasurement.operatorName}
+                      </span>
+                    </p>
+                  ) : null}
+                  {selectedNetworkMeasurement.rsrq !== null ? (
+                    <p>
+                      <span className="text-[var(--clipmax-fg-muted)]">
+                        RSRQ:{' '}
+                      </span>
+                      <span className="font-mono-tabular font-medium">
+                        {selectedNetworkMeasurement.rsrq} dB
+                      </span>
+                    </p>
+                  ) : null}
+                  {selectedNetworkMeasurement.rssnr !== null ? (
+                    <p>
+                      <span className="text-[var(--clipmax-fg-muted)]">
+                        RSSNR:{' '}
+                      </span>
+                      <span className="font-mono-tabular font-medium">
+                        {selectedNetworkMeasurement.rssnr} dB
+                      </span>
+                    </p>
+                  ) : null}
+                  {selectedNetworkMeasurement.wifiLinkSpeedMbps !== null ? (
+                    <p>
+                      <span className="text-[var(--clipmax-fg-muted)]">
+                        Link:{' '}
+                      </span>
+                      <span className="font-mono-tabular font-medium">
+                        {selectedNetworkMeasurement.wifiLinkSpeedMbps} Mbps
+                      </span>
+                    </p>
+                  ) : null}
+                  {selectedNetworkMeasurement.gpsAccuracyMeters !== null ? (
+                    <p>
+                      <span className="text-[var(--clipmax-fg-muted)]">
+                        GPS:{' '}
+                      </span>
+                      <span className="font-mono-tabular font-medium">
+                        ±{Math.round(selectedNetworkMeasurement.gpsAccuracyMeters)} m
+                      </span>
+                    </p>
+                  ) : null}
+                  <p>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Source:{' '}
+                    </span>
+                    <span className="font-medium">
+                      {selectedNetworkMeasurement.source === 'native-android'
+                        ? 'Android'
+                        : 'Browser'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
             <DestinationShellPanel
               activeDestination={activeDestination}
               onSelectDestination={(dest) => {
@@ -662,6 +869,7 @@ export default function App() {
               draftSessionCount={draftSessionCount}
               interruptedSessionCount={interruptedSessionCount}
               totalGpsSampleCount={totalGpsSampleCount}
+              totalNetworkCount={totalNetworkCount}
               recordingStatusBySession={recordingStatusBySession}
               sampleCountBySession={sampleCountBySession}
               distanceBySession={distanceBySession}
@@ -743,6 +951,11 @@ export default function App() {
                 void requestOverlayPermission();
               }}
               onOpenQuickCapture={handleOpenQuickCapture}
+              networkSummary={
+                networkSummaryBySession[selectedSession.id] ?? null
+              }
+              networkMonitorState={networkMonitorState}
+              onViewNetworkOnMap={handleViewNetworkOnMap}
             />
           ) : null}
           {isCreatePinModalOpen ? (
@@ -821,6 +1034,20 @@ export default function App() {
                 onToggleRememberLastView: setRememberLastView,
                 defaultViewMode,
                 onChangeDefaultViewMode: setDefaultViewMode,
+              }}
+              networkSettings={{
+                monitorState: networkMonitorState,
+                monitorError: networkMonitorError,
+                latestSnapshot: latestNetworkSnapshot,
+                totalCount: totalNetworkCount,
+                totalLocatedCount: totalNetworkLocatedCount,
+                totalUnlocatedCount: totalNetworkUnlocatedCount,
+                preferences: networkPreferences,
+                nativeSupported: networkNativeSupported,
+                permissions: networkPermissions,
+                onUpdatePreferences: updateNetworkPreferences,
+                onRequestPermissions: requestNetworkPermissions,
+                onRefreshSnapshot: refreshNetworkSnapshot,
               }}
             />
           ) : null}

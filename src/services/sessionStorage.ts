@@ -9,6 +9,10 @@ import {
   type GpsSample,
 } from './gpsRecording';
 import {
+  normalizeStoredNetworkMeasurement,
+  type NetworkMeasurementRecord,
+} from './networkMonitoring';
+import {
   canDeleteSession,
   normalizeStoredSessionRecord,
   SESSION_SCHEMA_VERSION,
@@ -23,6 +27,7 @@ const GPS_SAMPLES_STORE = 'gpsSamples';
 const FIELD_PINS_STORE = 'fieldPins';
 const PIN_PHOTOS_STORE = 'pinPhotos';
 const PU_OBSERVATIONS_STORE = 'puObservations';
+const NETWORK_MEASUREMENTS_STORE = 'networkMeasurements';
 const META_STORE = 'meta';
 const SCHEMA_META_KEY = 'schema';
 
@@ -120,6 +125,18 @@ function runSchemaMigrations(
     puStore.createIndex('byPinId', 'pinId', { unique: false });
     puStore.createIndex('bySession', 'sessionId', { unique: false });
     puStore.createIndex('byRecordedAt', 'recordedAt', { unique: false });
+  }
+
+  if (oldVersion < 5 && !db.objectStoreNames.contains(NETWORK_MEASUREMENTS_STORE)) {
+    const netStore = db.createObjectStore(NETWORK_MEASUREMENTS_STORE, {
+      keyPath: 'id',
+    });
+    netStore.createIndex('bySession', 'sessionId', { unique: false });
+    netStore.createIndex('bySessionTimestamp', ['sessionId', 'timestamp'], {
+      unique: false,
+    });
+    netStore.createIndex('byTimestamp', 'timestamp', { unique: false });
+    netStore.createIndex('byTransport', 'activeTransport', { unique: false });
   }
 
   // Record current schema version atomically within the upgrade transaction.
@@ -351,9 +368,13 @@ export async function deleteSessionIfSynchronized(
   const db = await openSessionDatabase();
 
   return new Promise<boolean>((resolve, reject) => {
-    const tx = db.transaction([SESSIONS_STORE, GPS_SAMPLES_STORE], 'readwrite');
+    const tx = db.transaction(
+      [SESSIONS_STORE, GPS_SAMPLES_STORE, NETWORK_MEASUREMENTS_STORE],
+      'readwrite',
+    );
     const store = tx.objectStore(SESSIONS_STORE);
     const samplesStore = tx.objectStore(GPS_SAMPLES_STORE);
+    const networkStore = tx.objectStore(NETWORK_MEASUREMENTS_STORE);
     const getRequest = store.get(sessionId);
     let refusedError: SessionStorageError | null = null;
     let deleted = false;
@@ -384,6 +405,15 @@ export async function deleteSessionIfSynchronized(
         const keys = Array.isArray(keyRequest.result) ? keyRequest.result : [];
         for (const key of keys) {
           samplesStore.delete(key);
+        }
+      };
+
+      const netIndex = networkStore.index('bySession');
+      const netKeyReq = netIndex.getAllKeys(sessionId);
+      netKeyReq.onsuccess = () => {
+        const keys = Array.isArray(netKeyReq.result) ? netKeyReq.result : [];
+        for (const key of keys) {
+          networkStore.delete(key);
         }
       };
     };
@@ -773,6 +803,112 @@ export async function loadAllPotentialUsersObservations(): Promise<
         new SessionStorageError(
           'read-failed',
           'Failed to load Potential Users (P.U.) observations from local storage.',
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+/**
+ * Atomically persists a batch of genuine network intelligence measurements.
+ * Deterministic IDs prevent duplicate rows across live events and buffer drains.
+ */
+export async function saveNetworkMeasurements(
+  records: readonly NetworkMeasurementRecord[],
+): Promise<number> {
+  if (records.length === 0) return 0;
+
+  const db = await openSessionDatabase();
+
+  return new Promise<number>((resolve, reject) => {
+    const tx = db.transaction(NETWORK_MEASUREMENTS_STORE, 'readwrite');
+    const store = tx.objectStore(NETWORK_MEASUREMENTS_STORE);
+
+    for (const record of records) {
+      store.put(record);
+    }
+
+    tx.oncomplete = () => resolve(records.length);
+    tx.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Failed to persist network measurements locally.',
+          tx.error,
+        ),
+      );
+    };
+    tx.onabort = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Storage transaction aborted while saving network measurements.',
+          tx.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadAllNetworkMeasurements(): Promise<
+  NetworkMeasurementRecord[]
+> {
+  const db = await openSessionDatabase();
+
+  return new Promise<NetworkMeasurementRecord[]>((resolve, reject) => {
+    const tx = db.transaction(NETWORK_MEASUREMENTS_STORE, 'readonly');
+    const request = tx.objectStore(NETWORK_MEASUREMENTS_STORE).getAll();
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: NetworkMeasurementRecord[] = [];
+      for (const item of rawItems) {
+        const normalized = normalizeStoredNetworkMeasurement(item);
+        if (normalized) records.push(normalized);
+      }
+      records.sort((a, b) => a.timestamp - b.timestamp);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          'Failed to load recorded network measurements from local storage.',
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadNetworkMeasurementsForSession(
+  sessionId: string,
+): Promise<NetworkMeasurementRecord[]> {
+  const db = await openSessionDatabase();
+
+  return new Promise<NetworkMeasurementRecord[]>((resolve, reject) => {
+    const tx = db.transaction(NETWORK_MEASUREMENTS_STORE, 'readonly');
+    const index = tx.objectStore(NETWORK_MEASUREMENTS_STORE).index('bySession');
+    const request = index.getAll(sessionId);
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: NetworkMeasurementRecord[] = [];
+      for (const item of rawItems) {
+        const normalized = normalizeStoredNetworkMeasurement(item);
+        if (normalized) records.push(normalized);
+      }
+      records.sort((a, b) => a.timestamp - b.timestamp);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          `Failed to read network measurements for session "${sessionId}".`,
           request.error,
         ),
       );

@@ -17,6 +17,7 @@ export interface SessionScreenProps {
   draftCount: number;
   interruptedCount: number;
   totalSampleCount: number;
+  totalNetworkCount?: number;
   recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
   sampleCountBySession: Readonly<Record<string, number>>;
   distanceBySession: Readonly<Record<string, number>>;
@@ -37,6 +38,7 @@ export function SessionScreen({
   draftCount,
   interruptedCount,
   totalSampleCount,
+  totalNetworkCount = 0,
   recordingStatusBySession,
   sampleCountBySession,
   distanceBySession,
@@ -60,6 +62,7 @@ export function SessionScreen({
       draftCount={draftCount}
       interruptedCount={interruptedCount}
       totalSampleCount={totalSampleCount}
+      totalNetworkCount={totalNetworkCount}
       isLoaded={isLoaded}
       storageError={storageError}
       nowMs={nowMs}

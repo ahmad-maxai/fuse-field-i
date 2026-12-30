@@ -19,6 +19,7 @@ import {
   StorageSettingsScreen,
   SyncSettingsScreen,
   type MapSettingsScreenProps,
+  type NetworkSettingsScreenProps,
 } from './screens';
 import { SettingsDetailShell } from './shared';
 import { SettingsFooter } from './SettingsFooter';
@@ -29,6 +30,7 @@ export interface SettingsOverlayProps {
   originRect: OverlayOriginRect | null;
   onClose: () => void;
   mapSettings: MapSettingsScreenProps;
+  networkSettings: NetworkSettingsScreenProps;
 }
 
 const ALL_SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
@@ -43,6 +45,7 @@ function getDefaultSettingsOrigin(): OverlayOriginRect {
 function renderCategoryScreen(
   categoryId: SettingsCategoryId,
   mapSettings: MapSettingsScreenProps,
+  networkSettings: NetworkSettingsScreenProps,
 ) {
   switch (categoryId) {
     case 'security-authentication':
@@ -52,7 +55,7 @@ function renderCategoryScreen(
     case 'gps-location':
       return <GpsSettingsScreen />;
     case 'network-monitoring':
-      return <NetworkSettingsScreen />;
+      return <NetworkSettingsScreen {...networkSettings} />;
     case 'synchronization':
       return <SyncSettingsScreen />;
     case 'data-storage':
@@ -70,6 +73,7 @@ export function SettingsOverlay({
   originRect,
   onClose,
   mapSettings,
+  networkSettings,
 }: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const [activeCategoryId, setActiveCategoryId] =
@@ -218,7 +222,11 @@ export function SettingsOverlay({
                     category={activeCategory}
                     onBack={() => setActiveCategoryId(null)}
                   >
-                    {renderCategoryScreen(activeCategory.id, mapSettings)}
+                    {renderCategoryScreen(
+                      activeCategory.id,
+                      mapSettings,
+                      networkSettings,
+                    )}
                   </SettingsDetailShell>
                 </motion.div>
               ) : (

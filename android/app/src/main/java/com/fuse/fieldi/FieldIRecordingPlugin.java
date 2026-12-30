@@ -37,6 +37,12 @@ import org.json.JSONObject;
             strings = {
                 Manifest.permission.POST_NOTIFICATIONS
             }
+        ),
+        @Permission(
+            alias = "phoneState",
+            strings = {
+                Manifest.permission.READ_PHONE_STATE
+            }
         )
     }
 )
@@ -71,6 +77,24 @@ public class FieldIRecordingPlugin extends Plugin implements FieldILocationServi
         payload.put("message", message);
         payload.put("interrupted", interrupted);
         notifyListeners("onRecordingStatusChange", payload);
+    }
+
+    @Override
+    public void onNetworkMeasurement(JSONObject measurement) {
+        try {
+            JSObject js = JSObject.fromJSONObject(measurement);
+            notifyListeners("onNetworkMeasurement", js);
+        } catch (JSONException ignored) {
+            // Measurement remains durably stored in FieldINetworkStore JSONL buffer
+        }
+    }
+
+    @Override
+    public void onNetworkStatusChange(String status, String message) {
+        JSObject payload = new JSObject();
+        payload.put("status", status);
+        payload.put("message", message);
+        notifyListeners("onNetworkStatusChange", payload);
     }
 
     private boolean isForegroundLocationGranted() {
@@ -288,6 +312,88 @@ public class FieldIRecordingPlugin extends Plugin implements FieldILocationServi
         ret.put("interruptedOnRestart", FieldIRecordingStore.isInterruptedOnRestart(ctx));
         ret.put("backgroundPermission", getBackgroundLocationStatus());
         ret.put("gpsEnabled", isGpsEnabled());
+        ret.put("networkMonitoring", FieldILocationService.isNetworkMonitoring());
+        call.resolve(ret);
+    }
+
+    private JSObject buildNetworkPermissionsPayload() {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        ret.put("networkState", ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_NETWORK_STATE) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        ret.put("wifiState", ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_WIFI_STATE) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        ret.put("phoneState", ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        ret.put("fineLocation", ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        return ret;
+    }
+
+    @PluginMethod
+    public void checkNetworkPermissions(PluginCall call) {
+        call.resolve(buildNetworkPermissionsPayload());
+    }
+
+    @PluginMethod
+    public void requestNetworkPermissions(PluginCall call) {
+        boolean phoneGranted = ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+        if (!phoneGranted) {
+            requestPermissionForAlias("phoneState", call, "handlePhoneStatePermissionCallback");
+            return;
+        }
+        call.resolve(buildNetworkPermissionsPayload());
+    }
+
+    @PermissionCallback
+    private void handlePhoneStatePermissionCallback(PluginCall call) {
+        call.resolve(buildNetworkPermissionsPayload());
+    }
+
+    @PluginMethod
+    public void setNetworkMonitorPreferences(PluginCall call) {
+        boolean includeSignal = Boolean.TRUE.equals(call.getBoolean("includeSignalInfo", true));
+        boolean includeConnectivity = Boolean.TRUE.equals(call.getBoolean("includeConnectivityInfo", true));
+        FieldINetworkStore.savePreferences(getContext(), includeSignal, includeConnectivity);
+        JSObject ret = new JSObject();
+        ret.put("includeSignalInfo", includeSignal);
+        ret.put("includeConnectivityInfo", includeConnectivity);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getNetworkSnapshot(PluginCall call) {
+        Context ctx = getContext();
+        JSONObject snap = FieldILocationService.getLiveNetworkSnapshot(ctx);
+        JSObject ret = new JSObject();
+        ret.put("isMonitoring", FieldILocationService.isNetworkMonitoring());
+        ret.put("bufferedCount", FieldINetworkStore.getBufferedCount(ctx));
+        ret.put("lastMeasurementTimestamp", FieldINetworkStore.getLastMeasurementTimestamp(ctx));
+        try {
+            ret.put("snapshot", JSObject.fromJSONObject(snap));
+        } catch (JSONException e) {
+            ret.put("snapshot", JSONObject.NULL);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void drainBufferedNetworkMeasurements(PluginCall call) {
+        FieldILocationService.flushNetworkBuffer();
+        FieldINetworkStore.DrainResult drain = FieldINetworkStore.readBufferedMeasurements(getContext());
+        JSObject ret = new JSObject();
+        try {
+            ret.put("items", new JSArray(drain.items.toString()));
+        } catch (JSONException e) {
+            ret.put("items", new JSArray());
+        }
+        ret.put("maxSequence", drain.maxSequence);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void acknowledgeDrainedNetworkMeasurements(PluginCall call) {
+        Long maxSeqObj = call.getLong("maxSequence", 0L);
+        long maxSequence = maxSeqObj != null ? maxSeqObj : 0L;
+        int removed = FieldINetworkStore.acknowledgeMeasurements(getContext(), maxSequence);
+        JSObject ret = new JSObject();
+        ret.put("removed", removed);
         call.resolve(ret);
     }
 }

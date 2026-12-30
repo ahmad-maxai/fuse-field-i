@@ -47,15 +47,40 @@ public class FieldILocationService extends Service implements LocationListener {
     interface LiveEventListener {
         void onSample(JSONObject sample);
         void onStatusChange(String status, @Nullable String message, boolean interrupted);
+        void onNetworkMeasurement(JSONObject measurement);
+        void onNetworkStatusChange(String status, @Nullable String message);
     }
 
     private static volatile LiveEventListener liveListener;
     private static volatile boolean serviceRunning = false;
+    private static volatile FieldILocationService activeServiceInstance;
 
     private final ConcurrentHashMap<String, Integer> activeSessions = new ConcurrentHashMap<>();
     private LocationManager locationManager;
+    private FieldINetworkMonitor networkMonitor;
     private boolean updatesRegistered = false;
     private boolean shuttingDownNormally = false;
+
+    static boolean isNetworkMonitoring() {
+        FieldILocationService inst = activeServiceInstance;
+        return inst != null && inst.networkMonitor != null && inst.networkMonitor.isMonitoring();
+    }
+
+    static JSONObject getLiveNetworkSnapshot(Context context) {
+        FieldILocationService inst = activeServiceInstance;
+        if (inst != null && inst.networkMonitor != null) {
+            return inst.networkMonitor.buildCurrentSnapshot("on-demand");
+        }
+        FieldINetworkMonitor temp = new FieldINetworkMonitor(context);
+        return temp.buildCurrentSnapshot("on-demand");
+    }
+
+    static void flushNetworkBuffer() {
+        FieldILocationService inst = activeServiceInstance;
+        if (inst != null && inst.networkMonitor != null) {
+            inst.networkMonitor.flushPendingBatch();
+        }
+    }
 
     static void setLiveListener(@Nullable LiveEventListener listener) {
         liveListener = listener;
@@ -68,7 +93,22 @@ public class FieldILocationService extends Service implements LocationListener {
     @Override
     public void onCreate() {
         super.onCreate();
+        activeServiceInstance = this;
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        networkMonitor = new FieldINetworkMonitor(this);
+        networkMonitor.setListener(new FieldINetworkMonitor.Listener() {
+            @Override
+            public void onNetworkMeasurement(JSONObject measurement) {
+                LiveEventListener l = liveListener;
+                if (l != null) l.onNetworkMeasurement(measurement);
+            }
+
+            @Override
+            public void onNetworkStatusChange(String status, @Nullable String message) {
+                LiveEventListener l = liveListener;
+                if (l != null) l.onNetworkStatusChange(status, message);
+            }
+        });
         ensureNotificationChannel();
         // Restore persisted active sessions in case Android restarted this service
         Map<String, Integer> persisted = FieldIRecordingStore.loadActiveSessions(this);
@@ -144,6 +184,10 @@ public class FieldILocationService extends Service implements LocationListener {
             return START_NOT_STICKY;
         }
 
+        if (networkMonitor != null) {
+            networkMonitor.updateActiveSessions(new java.util.HashSet<>(activeSessions.keySet()));
+            networkMonitor.start();
+        }
         registerLocationUpdates();
         return START_STICKY;
     }
@@ -233,6 +277,9 @@ public class FieldILocationService extends Service implements LocationListener {
     private void stopServiceGracefully() {
         shuttingDownNormally = true;
         unregisterLocationUpdates();
+        if (networkMonitor != null) {
+            networkMonitor.stop();
+        }
         serviceRunning = false;
         FieldIRecordingStore.setServiceStatus(this, FieldIRecordingStore.STATUS_STOPPED, null, false);
         notifyStatus(FieldIRecordingStore.STATUS_STOPPED, null, false);
@@ -255,6 +302,9 @@ public class FieldILocationService extends Service implements LocationListener {
 
         long timestamp = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
         FieldIRecordingStore.setLastFixTimestamp(this, timestamp);
+        if (networkMonitor != null) {
+            networkMonitor.updateLocation(location);
+        }
 
         for (Map.Entry<String, Integer> entry : activeSessions.entrySet()) {
             JSONObject sample = new JSONObject();
@@ -350,6 +400,13 @@ public class FieldILocationService extends Service implements LocationListener {
     @Override
     public void onDestroy() {
         unregisterLocationUpdates();
+        if (networkMonitor != null) {
+            networkMonitor.destroy();
+            networkMonitor = null;
+        }
+        if (activeServiceInstance == this) {
+            activeServiceInstance = null;
+        }
         serviceRunning = false;
         if (!shuttingDownNormally && !activeSessions.isEmpty()) {
             String msg = "Recording service was stopped by Android.";

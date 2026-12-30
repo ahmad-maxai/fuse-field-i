@@ -21,6 +21,15 @@ import {
 } from '../../services/gpsRecording';
 import type { NativePermissionValue } from '../../services/nativeRecordingBridge';
 import type { SessionTelemetrySummary } from '../../hooks/useSessionRecording';
+import type {
+  NetworkMonitorState,
+  SessionNetworkSummary,
+} from '../../hooks/useNetworkMonitoring';
+import {
+  formatConnectivityStateLabel,
+  formatNetworkSignalSummary,
+  formatNetworkTypeLabel,
+} from '../../services/networkMonitoring';
 import {
   computeSessionDurationMs,
   formatSessionDateTimeLabel,
@@ -57,6 +66,9 @@ export interface SessionDetailOverlayProps {
   onToggleOverlay?: (sessionId: string, nextEnabled: boolean) => void;
   onRequestOverlayPermission?: () => void;
   onOpenQuickCapture?: (sessionId: string) => void;
+  networkSummary?: SessionNetworkSummary | null;
+  networkMonitorState?: NetworkMonitorState;
+  onViewNetworkOnMap?: (sessionId: string) => void;
 }
 
 export function SessionDetailOverlay({
@@ -83,6 +95,9 @@ export function SessionDetailOverlay({
   onToggleOverlay,
   onRequestOverlayPermission,
   onOpenQuickCapture,
+  networkSummary = null,
+  networkMonitorState = 'idle',
+  onViewNetworkOnMap,
 }: SessionDetailOverlayProps) {
   const shouldReduceMotion = useReducedMotion();
   const [isEditing, setIsEditing] = useState(false);
@@ -176,6 +191,20 @@ export function SessionDetailOverlay({
     backgroundSupported &&
     backgroundPermission === 'denied' &&
     session.status === 'active';
+  const networkSampleCount = networkSummary?.sampleCount ?? 0;
+  const networkLocatedCount = networkSummary?.locatedCount ?? 0;
+  const networkUnlocatedCount = networkSummary?.unlocatedCount ?? 0;
+  const latestNetwork = networkSummary?.latest ?? null;
+  const networkStateLabel = (() => {
+    if (session.status === 'completed') return 'Completed';
+    if (session.status === 'paused') return 'Paused';
+    if (session.status === 'draft') return 'Not started';
+    if (session.interrupted) return 'Interrupted';
+    if (networkMonitorState === 'monitoring') return 'Monitoring';
+    if (networkMonitorState === 'permission-denied') return 'Permission denied';
+    if (networkMonitorState === 'error') return 'Error';
+    return 'Idle';
+  })();
 
   return (
     <div
@@ -498,6 +527,72 @@ export function SessionDetailOverlay({
             ) : null}
           </div>
 
+          {/* 3b. Network monitoring summary (only genuine measured values) */}
+          <div className="mt-4 flex flex-col gap-1.5 border-t border-[var(--clipmax-border-subtle)] pt-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold text-[var(--clipmax-fg-primary)]">
+                Network Monitoring
+              </p>
+              <span className="text-[12px] font-medium text-[var(--clipmax-fg-muted)]">
+                {networkStateLabel}
+              </span>
+            </div>
+            <p className="text-[13px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">
+                Measurements:{' '}
+              </span>
+              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                {networkSampleCount}
+              </span>
+              {networkUnlocatedCount > 0 ? (
+                <span className="text-[12px] text-[var(--clipmax-fg-muted)]">
+                  {' '}
+                  ({networkUnlocatedCount} without GPS)
+                </span>
+              ) : null}
+            </p>
+            {latestNetwork ? (
+              <>
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Network:{' '}
+                  </span>
+                  <span className="font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatNetworkTypeLabel(latestNetwork)}
+                  </span>
+                </p>
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Signal:{' '}
+                  </span>
+                  <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatNetworkSignalSummary(latestNetwork)}
+                  </span>
+                </p>
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Connectivity:{' '}
+                  </span>
+                  <span className="font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatConnectivityStateLabel(latestNetwork)}
+                  </span>
+                </p>
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Last measurement:{' '}
+                  </span>
+                  <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatSessionTimeOnly(latestNetwork.timestamp)}
+                  </span>
+                </p>
+              </>
+            ) : (
+              <p className="text-[12px] leading-snug text-[var(--clipmax-fg-muted)]">
+                No network measurements recorded for this session yet.
+              </p>
+            )}
+          </div>
+
           {/* 4. Honest local persistence & recording mode */}
           <div className="mt-4 flex items-start gap-2.5 border-t border-[var(--clipmax-border-subtle)] pt-4">
             <HardDrive
@@ -517,17 +612,29 @@ export function SessionDetailOverlay({
             </div>
           </div>
 
-          {/* 5. View on Map when genuine GPS route samples exist */}
-          {sampleCount > 0 ? (
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => onViewRouteOnMap(session.id)}
-                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2 text-[13.5px] font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
-              >
-                <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-                <span>View Route on Map</span>
-              </button>
+          {/* 5. View on Map when genuine GPS route or network samples exist */}
+          {sampleCount > 0 || (networkLocatedCount > 0 && onViewNetworkOnMap) ? (
+            <div className="mt-4 flex flex-col gap-2">
+              {sampleCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onViewRouteOnMap(session.id)}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2 text-[13.5px] font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                  <span>View Route on Map</span>
+                </button>
+              ) : null}
+              {networkLocatedCount > 0 && onViewNetworkOnMap ? (
+                <button
+                  type="button"
+                  onClick={() => onViewNetworkOnMap(session.id)}
+                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-transparent px-4 py-2 text-[13px] font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                  <span>View Network on Map ({networkLocatedCount})</span>
+                </button>
+              ) : null}
             </div>
           ) : null}
 

@@ -14,6 +14,7 @@ export interface SessionBottomSheetProps {
   draftCount: number;
   interruptedCount: number;
   totalSampleCount: number;
+  totalNetworkCount?: number;
   isLoaded: boolean;
   storageError: string | null;
   nowMs: number;
@@ -35,6 +36,7 @@ export function SessionBottomSheet({
   draftCount,
   interruptedCount,
   totalSampleCount,
+  totalNetworkCount = 0,
   isLoaded,
   storageError,
   nowMs,
@@ -57,6 +59,11 @@ export function SessionBottomSheet({
   if (totalSampleCount > 0) {
     summaryParts.push(
       `${totalSampleCount} GPS ${totalSampleCount === 1 ? 'pt' : 'pts'}`,
+    );
+  }
+  if (totalNetworkCount > 0) {
+    summaryParts.push(
+      `${totalNetworkCount} net ${totalNetworkCount === 1 ? 'pt' : 'pts'}`,
     );
   }
 

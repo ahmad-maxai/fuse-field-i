@@ -49,6 +49,7 @@ export interface DestinationShellPanelProps {
   draftSessionCount: number;
   interruptedSessionCount: number;
   totalGpsSampleCount: number;
+  totalNetworkCount?: number;
   recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
   sampleCountBySession: Readonly<Record<string, number>>;
   distanceBySession: Readonly<Record<string, number>>;
@@ -96,6 +97,7 @@ export function DestinationShellPanel({
   draftSessionCount,
   interruptedSessionCount,
   totalGpsSampleCount,
+  totalNetworkCount = 0,
   recordingStatusBySession,
   sampleCountBySession,
   distanceBySession,
@@ -245,6 +247,7 @@ export function DestinationShellPanel({
                     draftCount={draftSessionCount}
                     interruptedCount={interruptedSessionCount}
                     totalSampleCount={totalGpsSampleCount}
+                    totalNetworkCount={totalNetworkCount}
                     recordingStatusBySession={recordingStatusBySession}
                     sampleCountBySession={sampleCountBySession}
                     distanceBySession={distanceBySession}

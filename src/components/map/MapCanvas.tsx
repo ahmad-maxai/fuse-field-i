@@ -13,6 +13,7 @@ import type {
   RouteBounds,
   SessionRouteGeoJson,
 } from '../../services/gpsRecording';
+import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
 
 setWorkerUrl(maplibreWorkerUrl);
 import type {
@@ -71,6 +72,8 @@ export interface MapCanvasProps {
   pinsGeoJson?: FieldPinGeoJson | null;
   pinFocusRequest?: MapPinFocusRequest | null;
   onSelectPin?: (pinId: string) => void;
+  networkStrengthGeoJson?: NetworkStrengthGeoJson | null;
+  onSelectNetworkMeasurement?: (measurementId: string) => void;
   isPickingLocation?: boolean;
   onPickLocation?: (coords: { latitude: number; longitude: number }) => void;
 }
@@ -92,12 +95,21 @@ const ALL_PIN_LAYER_IDS = [
   PINS_QUICK_CAPTURE_LAYER_ID,
 ];
 
+const NETWORK_SOURCE_ID = 'fieldi-network-strength';
+const NETWORK_POINTS_LAYER_ID = 'fieldi-network-points';
+const NETWORK_UNMEASURED_LAYER_ID = 'fieldi-network-unmeasured';
+
 const EMPTY_ROUTES_GEOJSON: SessionRouteGeoJson = {
   type: 'FeatureCollection',
   features: [],
 };
 
 const EMPTY_PINS_GEOJSON: FieldPinGeoJson = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+const EMPTY_NETWORK_GEOJSON: NetworkStrengthGeoJson = {
   type: 'FeatureCollection',
   features: [],
 };
@@ -121,6 +133,8 @@ export function MapCanvas({
   pinsGeoJson = null,
   pinFocusRequest = null,
   onSelectPin,
+  networkStrengthGeoJson = null,
+  onSelectNetworkMeasurement,
   isPickingLocation = false,
   onPickLocation,
 }: MapCanvasProps) {
@@ -140,7 +154,14 @@ export function MapCanvas({
   const pinsGeoJsonRef = useRef<FieldPinGeoJson>(
     pinsGeoJson ?? EMPTY_PINS_GEOJSON,
   );
+  const networkGeoJsonRef = useRef<NetworkStrengthGeoJson>(
+    networkStrengthGeoJson ?? EMPTY_NETWORK_GEOJSON,
+  );
+  const networkLayerVisibleRef = useRef<boolean>(
+    layerVisibility['network-strength'],
+  );
   const onSelectPinRef = useRef(onSelectPin);
+  const onSelectNetworkRef = useRef(onSelectNetworkMeasurement);
   const isPickingLocationRef = useRef(isPickingLocation);
   const onPickLocationRef = useRef(onPickLocation);
   const themeRef = useRef<UiTheme>(theme);
@@ -155,7 +176,10 @@ export function MapCanvas({
   deviceLocationRef.current = deviceLocation;
   routesGeoJsonRef.current = routesGeoJson ?? EMPTY_ROUTES_GEOJSON;
   pinsGeoJsonRef.current = pinsGeoJson ?? EMPTY_PINS_GEOJSON;
+  networkGeoJsonRef.current = networkStrengthGeoJson ?? EMPTY_NETWORK_GEOJSON;
+  networkLayerVisibleRef.current = layerVisibility['network-strength'];
   onSelectPinRef.current = onSelectPin;
+  onSelectNetworkRef.current = onSelectNetworkMeasurement;
   isPickingLocationRef.current = isPickingLocation;
   onPickLocationRef.current = onPickLocation;
   themeRef.current = theme;
@@ -401,6 +425,80 @@ export function MapCanvas({
     }
   }, []);
 
+  const syncNetworkStrengthLayers = useCallback((map: MapLibreMap) => {
+    const data = networkGeoJsonRef.current;
+    const isLight = themeRef.current === 'light';
+    const visibility = networkLayerVisibleRef.current ? 'visible' : 'none';
+    const existingSource = map.getSource(NETWORK_SOURCE_ID) as
+      | { setData?: (next: NetworkStrengthGeoJson) => void }
+      | undefined;
+
+    if (existingSource && typeof existingSource.setData === 'function') {
+      existingSource.setData(data);
+    } else {
+      map.addSource(NETWORK_SOURCE_ID, {
+        type: 'geojson',
+        data: data as never,
+      });
+    }
+
+    const strokeBase = isLight ? '#FFFFFF' : '#202124';
+    const unmeasuredStroke = isLight ? '#5F6368' : '#9AA0A6';
+
+    // Real measured signal points (strong / moderate / weak / loss)
+    // Distinct semantic palette strictly on genuine radio measurements — no fake heatmaps
+    if (!map.getLayer(NETWORK_POINTS_LAYER_ID)) {
+      map.addLayer({
+        id: NETWORK_POINTS_LAYER_ID,
+        type: 'circle',
+        source: NETWORK_SOURCE_ID,
+        filter: ['!=', ['get', 'signalTier'], 'unmeasured'],
+        layout: { visibility },
+        paint: {
+          'circle-radius': 6,
+          'circle-color': [
+            'match',
+            ['get', 'signalTier'],
+            'strong',
+            '#34A853',
+            'moderate',
+            '#FBBC04',
+            'weak',
+            '#EA4335',
+            'loss',
+            '#5F6368',
+            unmeasuredStroke,
+          ],
+          'circle-stroke-color': strokeBase,
+          'circle-stroke-width': 1.8,
+          'circle-opacity': 0.92,
+        },
+      });
+    } else {
+      map.setLayoutProperty(NETWORK_POINTS_LAYER_ID, 'visibility', visibility);
+    }
+
+    // Connectivity-only points lacking radio dBm (rendered as subtle hollow rings, never weak/strong)
+    if (!map.getLayer(NETWORK_UNMEASURED_LAYER_ID)) {
+      map.addLayer({
+        id: NETWORK_UNMEASURED_LAYER_ID,
+        type: 'circle',
+        source: NETWORK_SOURCE_ID,
+        filter: ['==', ['get', 'signalTier'], 'unmeasured'],
+        layout: { visibility },
+        paint: {
+          'circle-radius': 4.5,
+          'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-color': unmeasuredStroke,
+          'circle-stroke-width': 1.6,
+          'circle-opacity': 0.85,
+        },
+      });
+    } else {
+      map.setLayoutProperty(NETWORK_UNMEASURED_LAYER_ID, 'visibility', visibility);
+    }
+  }, []);
+
   // Initialize MapLibre GL JS WebGL engine once
   useEffect(() => {
     const container = containerRef.current;
@@ -495,14 +593,29 @@ export function MapCanvas({
         const activeLayers = ALL_PIN_LAYER_IDS.filter((id) =>
           Boolean(instance.getLayer(id)),
         );
-        if (activeLayers.length === 0 || !onSelectPinRef.current) return;
-        const features = instance.queryRenderedFeatures(
-          [event.point.x, event.point.y],
-          { layers: activeLayers },
+        if (activeLayers.length > 0 && onSelectPinRef.current) {
+          const features = instance.queryRenderedFeatures(
+            [event.point.x, event.point.y],
+            { layers: activeLayers },
+          );
+          const pinId = features?.[0]?.properties?.pinId;
+          if (typeof pinId === 'string' && pinId) {
+            onSelectPinRef.current(pinId);
+            return;
+          }
+        }
+        const netLayers = [NETWORK_POINTS_LAYER_ID, NETWORK_UNMEASURED_LAYER_ID].filter(
+          (id) => Boolean(instance.getLayer(id)),
         );
-        const pinId = features?.[0]?.properties?.pinId;
-        if (typeof pinId === 'string' && pinId) {
-          onSelectPinRef.current(pinId);
+        if (netLayers.length > 0 && onSelectNetworkRef.current) {
+          const netFeatures = instance.queryRenderedFeatures(
+            [event.point.x, event.point.y],
+            { layers: netLayers },
+          );
+          const measurementId = netFeatures?.[0]?.properties?.measurementId;
+          if (typeof measurementId === 'string' && measurementId) {
+            onSelectNetworkRef.current(measurementId);
+          }
         }
       };
 
@@ -620,6 +733,7 @@ export function MapCanvas({
         syncProjectedGeometry(map);
         syncRouteLayers(map);
         syncPinLayers(map);
+        syncNetworkStrengthLayers(map);
         setStatus('ready');
       });
     });
@@ -639,6 +753,7 @@ export function MapCanvas({
     syncProjectedGeometry,
     syncRouteLayers,
     syncPinLayers,
+    syncNetworkStrengthLayers,
   ]);
 
   // Synchronize 2D/3D & Exploded Mode oblique camera tilt smoothly without resetting center/zoom
@@ -802,6 +917,13 @@ export function MapCanvas({
     syncPinLayers(map);
   }, [pinsGeoJson, theme, mapReady, syncPinLayers]);
 
+  // Keep real Network Strength measurements synced to MapLibre & layer visibility toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.isStyleLoaded()) return;
+    syncNetworkStrengthLayers(map);
+  }, [networkStrengthGeoJson, layerVisibility, theme, mapReady, syncNetworkStrengthLayers]);
+
   // Keep crosshair cursor updated immediately when entering/exiting location pick mode
   useEffect(() => {
     const map = mapRef.current;
@@ -839,6 +961,7 @@ export function MapCanvas({
         layerVisibility={layerVisibility}
         focusedLayerId={focusedLayerId}
         theme={theme}
+        networkMeasurementCount={networkStrengthGeoJson?.features.length ?? 0}
       />
 
       {/* Non-intrusive loading state */}

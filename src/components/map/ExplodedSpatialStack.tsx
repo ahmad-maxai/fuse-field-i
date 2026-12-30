@@ -11,6 +11,7 @@ export interface ExplodedSpatialStackProps {
   layerVisibility: Record<ExplodedLayerId, boolean>;
   focusedLayerId: ExplodedLayerId | null;
   theme: UiTheme;
+  networkMeasurementCount?: number;
 }
 
 function pointsToPolygonAttr(points: readonly ScreenPoint[]): string {
@@ -23,6 +24,7 @@ export function ExplodedSpatialStack({
   layerVisibility,
   focusedLayerId,
   theme,
+  networkMeasurementCount = 0,
 }: ExplodedSpatialStackProps) {
   if (!explodedOpen || !projectedQuad) {
     return null;
@@ -194,7 +196,10 @@ export function ExplodedSpatialStack({
             <span className="whitespace-nowrap">{layer.label}</span>
             {isFocused ? (
               <span className="hidden text-[9.5px] text-[var(--clipmax-fg-muted)] min-[375px]:inline">
-                · {layer.emptyState}
+                ·{' '}
+                {layer.id === 'network-strength' && networkMeasurementCount > 0
+                  ? `${networkMeasurementCount} measured`
+                  : layer.emptyState}
               </span>
             ) : null}
           </div>
