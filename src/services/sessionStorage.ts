@@ -1,6 +1,7 @@
 import {
   normalizeStoredFieldPin,
   type FieldPinRecord,
+  type PotentialUsersObservation,
   type StoredPinPhoto,
 } from './fieldPins';
 import {
@@ -21,6 +22,7 @@ const SESSIONS_STORE = 'sessions';
 const GPS_SAMPLES_STORE = 'gpsSamples';
 const FIELD_PINS_STORE = 'fieldPins';
 const PIN_PHOTOS_STORE = 'pinPhotos';
+const PU_OBSERVATIONS_STORE = 'puObservations';
 const META_STORE = 'meta';
 const SCHEMA_META_KEY = 'schema';
 
@@ -109,6 +111,15 @@ function runSchemaMigrations(
       });
       photosStore.createIndex('byPinId', 'pinId', { unique: false });
     }
+  }
+
+  if (oldVersion < 4 && !db.objectStoreNames.contains(PU_OBSERVATIONS_STORE)) {
+    const puStore = db.createObjectStore(PU_OBSERVATIONS_STORE, {
+      keyPath: 'id',
+    });
+    puStore.createIndex('byPinId', 'pinId', { unique: false });
+    puStore.createIndex('bySession', 'sessionId', { unique: false });
+    puStore.createIndex('byRecordedAt', 'recordedAt', { unique: false });
   }
 
   // Record current schema version atomically within the upgrade transaction.
@@ -561,13 +572,16 @@ export async function saveFieldPin(
   const db = await openSessionDatabase();
 
   return new Promise<void>((resolve, reject) => {
-    const stores = photo
-      ? [FIELD_PINS_STORE, PIN_PHOTOS_STORE]
-      : [FIELD_PINS_STORE];
+    const stores: string[] = [FIELD_PINS_STORE];
+    if (photo) stores.push(PIN_PHOTOS_STORE);
+    if (pin.puObservation) stores.push(PU_OBSERVATIONS_STORE);
     const tx = db.transaction(stores, 'readwrite');
     tx.objectStore(FIELD_PINS_STORE).put(pin);
     if (photo) {
       tx.objectStore(PIN_PHOTOS_STORE).put(photo);
+    }
+    if (pin.puObservation) {
+      tx.objectStore(PU_OBSERVATIONS_STORE).put(pin.puObservation);
     }
 
     tx.oncomplete = () => resolve();
@@ -657,9 +671,13 @@ export async function deleteFieldPinIfSynchronized(
   const db = await openSessionDatabase();
 
   return new Promise<boolean>((resolve, reject) => {
-    const tx = db.transaction([FIELD_PINS_STORE, PIN_PHOTOS_STORE], 'readwrite');
+    const tx = db.transaction(
+      [FIELD_PINS_STORE, PIN_PHOTOS_STORE, PU_OBSERVATIONS_STORE],
+      'readwrite',
+    );
     const pinStore = tx.objectStore(FIELD_PINS_STORE);
     const photoStore = tx.objectStore(PIN_PHOTOS_STORE);
+    const puStore = tx.objectStore(PU_OBSERVATIONS_STORE);
     const getReq = pinStore.get(pinId);
     let refusedError: SessionStorageError | null = null;
     let deleted = false;
@@ -681,6 +699,9 @@ export async function deleteFieldPinIfSynchronized(
       deleted = true;
       if (normalized.photo?.photoId) {
         photoStore.delete(normalized.photo.photoId);
+      }
+      if (normalized.puObservation?.id) {
+        puStore.delete(normalized.puObservation.id);
       }
     };
 
@@ -708,6 +729,51 @@ export async function deleteFieldPinIfSynchronized(
           'write-failed',
           'Failed to delete synchronized pin.',
           tx.error,
+        ),
+      );
+    };
+  });
+}
+
+/**
+ * Loads individual, unaggregated Potential Users (P.U.) observations for future
+ * House Clusters spatial layer integration (strictly preserves unique IDs).
+ */
+export async function loadAllPotentialUsersObservations(): Promise<
+  PotentialUsersObservation[]
+> {
+  const db = await openSessionDatabase();
+
+  return new Promise<PotentialUsersObservation[]>((resolve, reject) => {
+    const tx = db.transaction(PU_OBSERVATIONS_STORE, 'readonly');
+    const request = tx.objectStore(PU_OBSERVATIONS_STORE).getAll();
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: PotentialUsersObservation[] = [];
+      for (const item of rawItems) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          item.recordType === 'pu-observation' &&
+          typeof item.id === 'string' &&
+          typeof item.pinId === 'string' &&
+          Number.isInteger(item.estimatedCount) &&
+          item.estimatedCount >= 1
+        ) {
+          records.push(item as PotentialUsersObservation);
+        }
+      }
+      records.sort((a, b) => b.recordedAt - a.recordedAt);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          'Failed to load Potential Users (P.U.) observations from local storage.',
+          request.error,
         ),
       );
     };

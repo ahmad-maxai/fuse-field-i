@@ -28,15 +28,43 @@ export interface InAppPhotoCaptureResult {
   dataUrl?: string;
 }
 
+export interface PendingBackgroundCapture {
+  id: string;
+  sessionId: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+  createdAt: number;
+  note?: string;
+  contact?: {
+    name?: string;
+    phone?: string;
+    details?: string;
+    source?: 'manual' | 'device-picker';
+  };
+  photoPath?: string;
+  photoMimeType?: string;
+  photoByteSize?: number;
+  photoCapturedAt?: number;
+  photoDataUrl?: string;
+  potentialUsers?: number;
+  puObservationId?: string;
+}
+
 interface FieldIQuickCapturePluginContract {
   checkOverlayPermission(): Promise<OverlayPermissionResult>;
   requestOverlayPermission(): Promise<OverlayPermissionResult>;
   setOverlaySessions(options: {
     sessionIds: string[];
+    sessionLabels?: Record<string, string>;
   }): Promise<{ isRunning: boolean; permissionGranted: boolean }>;
   getOverlayState(): Promise<OverlayStateResult>;
   pickContact(): Promise<ContactPickResult>;
   captureInAppPhoto(): Promise<InAppPhotoCaptureResult>;
+  drainPendingCaptures(): Promise<{ items: PendingBackgroundCapture[] }>;
+  ackPendingCaptures(options: {
+    ids: string[];
+  }): Promise<{ acknowledgedCount: number }>;
   addListener(
     eventName: 'onQuickCaptureRequested',
     listenerFunc: (payload: { sessionId: string | null }) => void,

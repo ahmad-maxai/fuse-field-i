@@ -31,6 +31,18 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
+        <!-- Independent translucent Quick Capture host launched from floating overlay without foregrounding MainActivity -->
+        <activity
+            android:name=".FieldIQuickCaptureActivity"
+            android:exported="false"
+            android:taskAffinity="com.fuse.fieldi.quickcapture"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme.QuickCaptureOverlay" />
+
         <!-- Foreground location service for continuous multi-session GPS recording -->
         <service
             android:name=".FieldILocationService"

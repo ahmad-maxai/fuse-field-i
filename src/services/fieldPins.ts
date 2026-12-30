@@ -1,4 +1,4 @@
-export const FIELD_PIN_SCHEMA_VERSION = 3;
+export const FIELD_PIN_SCHEMA_VERSION = 4;
 
 export type FieldPinKind = 'waypoint' | 'observation' | 'quick-capture';
 
@@ -28,6 +28,30 @@ export interface StoredPinPhoto {
   capturedAt: number;
 }
 
+/**
+ * Individual field-reported Potential Users (P.U.) observation.
+ *
+ * Designed for future House Clusters spatial aggregation:
+ * - Preserves original coordinates and session/pin links.
+ * - Uses a unique stable `id` so future aggregation avoids double-counting.
+ * - Explicitly tagged as `recordType: 'pu-observation'` so individual estimates
+ *   stay distinguishable from aggregated cluster totals.
+ * - Never interpreted as confirmed registered users, residents, or subscribers.
+ */
+export interface PotentialUsersObservation {
+  id: string;
+  recordType: 'pu-observation';
+  pinId: string;
+  sessionId: string | null;
+  estimatedCount: number;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  recordedAt: number;
+  clusterId: string | null;
+  aggregatedIntoCluster: boolean;
+}
+
 export interface FieldPinRecord {
   id: string;
   schemaVersion: number;
@@ -43,6 +67,8 @@ export interface FieldPinRecord {
   sessionId: string | null;
   contact: FieldPinContact | null;
   photo: FieldPinPhotoRef | null;
+  potentialUsers: number | null;
+  puObservation: PotentialUsersObservation | null;
   syncStatus: 'not-synced' | 'syncing' | 'synced' | 'sync-failed';
 }
 
@@ -61,6 +87,8 @@ export interface FieldPinGeoJson {
       sessionId: string | null;
       hasContact: boolean;
       hasPhoto: boolean;
+      hasPu: boolean;
+      potentialUsers: number | null;
       createdAt: number;
       isFocused: boolean;
     };
@@ -83,9 +111,64 @@ export function isValidPinCoordinates(
   );
 }
 
+/**
+ * Validates and parses a positive whole-number Potential Users (P.U.) estimate.
+ * Rejects empty values, zero, negatives, decimals, and non-numeric strings.
+ */
+export function parsePotentialUsersInput(
+  raw: string | number | null | undefined,
+): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw) || raw < 1 || !Number.isFinite(raw)) return null;
+    return raw;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return null;
+  return parsed;
+}
+
 export function generateFieldPinId(prefix: FieldPinKind): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now()}-${rand}`;
+}
+
+export function buildPotentialUsersObservation(input: {
+  id?: string;
+  pinId: string;
+  sessionId: string | null;
+  estimatedCount: number;
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number | null;
+  recordedAt: number;
+}): PotentialUsersObservation {
+  if (!Number.isInteger(input.estimatedCount) || input.estimatedCount < 1) {
+    throw new Error(
+      'Potential Users (P.U.) must be a positive whole number greater than zero.',
+    );
+  }
+  if (!isValidPinCoordinates(input.latitude, input.longitude)) {
+    throw new Error(
+      'Valid geographic coordinates are required for a P.U. observation.',
+    );
+  }
+  return {
+    id: input.id?.trim() || `pu-${input.pinId}`,
+    recordType: 'pu-observation',
+    pinId: input.pinId,
+    sessionId: input.sessionId,
+    estimatedCount: input.estimatedCount,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    accuracyMeters: input.accuracyMeters,
+    recordedAt: input.recordedAt,
+    clusterId: null,
+    aggregatedIntoCluster: false,
+  };
 }
 
 export function sanitizeContact(
@@ -111,10 +194,12 @@ export function hasQuickCaptureContent(parts: {
   note?: string | null;
   contact?: Partial<FieldPinContact> | null;
   hasPhoto?: boolean;
+  potentialUsers?: number | string | null;
 }): boolean {
   const hasNote = Boolean(parts.note && parts.note.trim().length > 0);
   const hasContact = sanitizeContact(parts.contact) !== null;
-  return hasNote || hasContact || Boolean(parts.hasPhoto);
+  const hasPu = parsePotentialUsersInput(parts.potentialUsers) !== null;
+  return hasNote || hasContact || Boolean(parts.hasPhoto) || hasPu;
 }
 
 export function createWaypointPin(input: {
@@ -151,6 +236,8 @@ export function createWaypointPin(input: {
     sessionId: input.sessionId ?? null,
     contact: null,
     photo: null,
+    potentialUsers: null,
+    puObservation: null,
     syncStatus: 'not-synced',
   };
 }
@@ -196,11 +283,14 @@ export function createObservationPin(input: {
     sessionId: input.sessionId ?? null,
     contact: null,
     photo: null,
+    potentialUsers: null,
+    puObservation: null,
     syncStatus: 'not-synced',
   };
 }
 
 export function createQuickCapturePin(input: {
+  id?: string;
   note?: string;
   contact?: Partial<FieldPinContact> | null;
   photoData?: {
@@ -210,6 +300,8 @@ export function createQuickCapturePin(input: {
     capturedAt: number;
     nativePath?: string | null;
   } | null;
+  potentialUsers?: number | string | null;
+  puObservationId?: string;
   latitude: number;
   longitude: number;
   accuracyMeters?: number | null;
@@ -229,12 +321,40 @@ export function createQuickCapturePin(input: {
   const cleanContact = sanitizeContact(input.contact);
   const hasPhoto = Boolean(input.photoData?.dataUrl);
 
-  if (!hasQuickCaptureContent({ note: trimmedNote, contact: cleanContact, hasPhoto })) {
-    throw new Error('Add a note, contact, or photograph before submitting.');
+  let validatedPu: number | null = null;
+  if (
+    input.potentialUsers !== null &&
+    input.potentialUsers !== undefined &&
+    String(input.potentialUsers).trim() !== ''
+  ) {
+    validatedPu = parsePotentialUsersInput(input.potentialUsers);
+    if (validatedPu === null) {
+      throw new Error(
+        'Potential Users (P.U.) must be a positive whole number.',
+      );
+    }
+  }
+
+  if (
+    !hasQuickCaptureContent({
+      note: trimmedNote,
+      contact: cleanContact,
+      hasPhoto,
+      potentialUsers: validatedPu,
+    })
+  ) {
+    throw new Error(
+      'Add a note, contact, photograph, or Potential Users (P.U.) count before submitting.',
+    );
   }
 
   const now = input.now ?? Date.now();
-  const pinId = generateFieldPinId('quick-capture');
+  const pinId = input.id?.trim() || generateFieldPinId('quick-capture');
+  const accuracy =
+    typeof input.accuracyMeters === 'number' &&
+    Number.isFinite(input.accuracyMeters)
+      ? input.accuracyMeters
+      : null;
 
   let photoRef: FieldPinPhotoRef | null = null;
   let storedPhoto: StoredPinPhoto | null = null;
@@ -257,6 +377,20 @@ export function createQuickCapturePin(input: {
     };
   }
 
+  const puObservation =
+    validatedPu !== null
+      ? buildPotentialUsersObservation({
+          id: input.puObservationId,
+          pinId,
+          sessionId: input.sessionId.trim(),
+          estimatedCount: validatedPu,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          accuracyMeters: accuracy,
+          recordedAt: now,
+        })
+      : null;
+
   let title = 'Quick Capture';
   if (trimmedNote) {
     title =
@@ -269,6 +403,8 @@ export function createQuickCapturePin(input: {
     title = cleanContact.phone;
   } else if (hasPhoto) {
     title = 'Captured Photo';
+  } else if (validatedPu !== null) {
+    title = `P.U.: ${validatedPu} estimated`;
   }
 
   const pin: FieldPinRecord = {
@@ -279,17 +415,15 @@ export function createQuickCapturePin(input: {
     note: trimmedNote,
     latitude: input.latitude,
     longitude: input.longitude,
-    accuracyMeters:
-      typeof input.accuracyMeters === 'number' &&
-      Number.isFinite(input.accuracyMeters)
-        ? input.accuracyMeters
-        : null,
+    accuracyMeters: accuracy,
     locationSource: 'device-gps',
     createdAt: now,
     updatedAt: now,
-    sessionId: input.sessionId,
+    sessionId: input.sessionId.trim(),
     contact: cleanContact,
     photo: photoRef,
+    potentialUsers: validatedPu,
+    puObservation,
     syncStatus: 'not-synced',
   };
 
@@ -314,6 +448,38 @@ export function normalizeStoredFieldPin(raw: unknown): FieldPinRecord | null {
     typeof c.createdAt === 'number' && Number.isFinite(c.createdAt)
       ? c.createdAt
       : now;
+  const accuracyMeters =
+    typeof c.accuracyMeters === 'number' && Number.isFinite(c.accuracyMeters)
+      ? c.accuracyMeters
+      : null;
+  const sessionId =
+    typeof c.sessionId === 'string' && c.sessionId.trim()
+      ? c.sessionId.trim()
+      : null;
+
+  const potentialUsers = parsePotentialUsersInput(
+    c.potentialUsers ?? c.puObservation?.estimatedCount ?? null,
+  );
+  const puObservation =
+    potentialUsers !== null
+      ? buildPotentialUsersObservation({
+          id:
+            typeof c.puObservation?.id === 'string' && c.puObservation.id.trim()
+              ? c.puObservation.id.trim()
+              : `pu-${c.id}`,
+          pinId: c.id,
+          sessionId,
+          estimatedCount: potentialUsers,
+          latitude: lat,
+          longitude: lng,
+          accuracyMeters,
+          recordedAt:
+            typeof c.puObservation?.recordedAt === 'number' &&
+            Number.isFinite(c.puObservation.recordedAt)
+              ? c.puObservation.recordedAt
+              : createdAt,
+        })
+      : null;
 
   return {
     id: c.id,
@@ -330,20 +496,14 @@ export function normalizeStoredFieldPin(raw: unknown): FieldPinRecord | null {
     note: typeof c.note === 'string' && c.note.trim() ? c.note.trim() : null,
     latitude: lat,
     longitude: lng,
-    accuracyMeters:
-      typeof c.accuracyMeters === 'number' && Number.isFinite(c.accuracyMeters)
-        ? c.accuracyMeters
-        : null,
+    accuracyMeters,
     locationSource: c.locationSource === 'map-pick' ? 'map-pick' : 'device-gps',
     createdAt,
     updatedAt:
       typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt)
         ? c.updatedAt
         : createdAt,
-    sessionId:
-      typeof c.sessionId === 'string' && c.sessionId.trim()
-        ? c.sessionId.trim()
-        : null,
+    sessionId,
     contact: sanitizeContact(c.contact),
     photo:
       c.photo &&
@@ -370,6 +530,8 @@ export function normalizeStoredFieldPin(raw: unknown): FieldPinRecord | null {
               typeof c.photo.nativePath === 'string' ? c.photo.nativePath : null,
           }
         : null,
+    potentialUsers,
+    puObservation,
     syncStatus:
       c.syncStatus === 'syncing' ||
       c.syncStatus === 'synced' ||
@@ -398,6 +560,8 @@ export function buildFieldPinsGeoJson(
         sessionId: pin.sessionId,
         hasContact: pin.contact !== null,
         hasPhoto: pin.photo !== null,
+        hasPu: pin.potentialUsers !== null,
+        potentialUsers: pin.potentialUsers,
         createdAt: pin.createdAt,
         isFocused: focusedPinId === pin.id,
       },

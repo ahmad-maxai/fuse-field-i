@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  Hash,
   Loader2,
   MapPin,
   Phone,
@@ -29,6 +30,7 @@ type PinsFilterId =
   | 'waypoint'
   | 'observation'
   | 'quick-capture'
+  | 'pu'
   | 'contact'
   | 'photo';
 
@@ -37,6 +39,7 @@ const PINS_FILTER_OPTIONS: ReadonlyArray<{ id: PinsFilterId; label: string }> = 
   { id: 'waypoint', label: 'Waypoint' },
   { id: 'observation', label: 'Observation' },
   { id: 'quick-capture', label: 'Quick Capture' },
+  { id: 'pu', label: 'P.U.' },
   { id: 'contact', label: 'Contact' },
   { id: 'photo', label: 'Photo' },
 ];
@@ -67,6 +70,11 @@ function FilterChipIcon({ id }: { id: PinsFilterId }) {
   if (id === 'quick-capture' || id === 'photo') {
     return (
       <Camera className="h-[13.5px] w-[13.5px] shrink-0" strokeWidth={1.85} aria-hidden="true" />
+    );
+  }
+  if (id === 'pu') {
+    return (
+      <Hash className="h-[13px] w-[13px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
     );
   }
   if (id === 'contact') {
@@ -171,6 +179,7 @@ export function PinsScreen({
       if (activeFilter === 'waypoint' && pin.kind !== 'waypoint') return false;
       if (activeFilter === 'observation' && pin.kind !== 'observation') return false;
       if (activeFilter === 'quick-capture' && pin.kind !== 'quick-capture') return false;
+      if (activeFilter === 'pu' && pin.potentialUsers === null) return false;
       if (activeFilter === 'contact' && !pin.contact) return false;
       if (activeFilter === 'photo' && !pin.photo) return false;
 
@@ -180,6 +189,10 @@ export function PinsScreen({
         : 'standalone';
       const coordsLabel = formatCoordinates(pin.latitude, pin.longitude).toLowerCase();
       const kindLabel = getFieldPinKindLabel(pin.kind).toLowerCase();
+      const puLabel =
+        pin.potentialUsers !== null
+          ? `p.u. potential users ${pin.potentialUsers}`
+          : '';
 
       return (
         pin.title.toLowerCase().includes(normalizedQuery) ||
@@ -189,7 +202,8 @@ export function PinsScreen({
         (pin.contact?.details?.toLowerCase().includes(normalizedQuery) ?? false) ||
         sessionTitle.toLowerCase().includes(normalizedQuery) ||
         coordsLabel.includes(normalizedQuery) ||
-        kindLabel.includes(normalizedQuery)
+        kindLabel.includes(normalizedQuery) ||
+        puLabel.includes(normalizedQuery)
       );
     });
   }, [activeFilter, normalizedQuery, pins, sessionTitleById]);
@@ -383,6 +397,14 @@ export function PinsScreen({
                         <span className="font-medium text-[var(--clipmax-fg-primary)] opacity-85">
                           {getFieldPinKindLabel(pin.kind)}
                         </span>
+                        {pin.potentialUsers !== null ? (
+                          <>
+                            <span aria-hidden="true" className="h-3 w-px bg-[var(--clipmax-border-subtle)]" />
+                            <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                              P.U. {pin.potentialUsers}
+                            </span>
+                          </>
+                        ) : null}
                         <span aria-hidden="true" className="h-3 w-px bg-[var(--clipmax-border-subtle)]" />
                         <span className="truncate max-w-[140px]">{sessionLabel}</span>
                       </div>
@@ -429,6 +451,22 @@ export function PinsScreen({
                               {pin.contact.details}
                             </p>
                           ) : null}
+                        </div>
+                      ) : null}
+
+                      {pin.potentialUsers !== null ? (
+                        <div className="squircle-card flex items-baseline justify-between gap-2 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="text-[11.5px] font-medium text-[var(--clipmax-fg-primary)]">
+                              P.U. — Potential Users
+                            </p>
+                            <p className="text-[10.5px] text-[var(--clipmax-fg-subtle)]">
+                              Estimated count (not confirmed users)
+                            </p>
+                          </div>
+                          <span className="font-mono-tabular text-[16px] font-semibold text-[var(--clipmax-fg-primary)]">
+                            {pin.potentialUsers}
+                          </span>
                         </div>
                       ) : null}
 

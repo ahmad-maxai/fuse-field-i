@@ -90,11 +90,18 @@ export function useQuickCaptureOverlay({
     });
   }, [activeSessionIdSet, sessionsLoaded]);
 
-  // Keep native Android foreground overlay service strictly synced to active enabled sessions
+  // Keep native Android foreground overlay service strictly synced to active enabled sessions + real labels
   useEffect(() => {
     if (!nativeSupported || !sessionsLoaded) return;
+    const sessionLabels: Record<string, string> = {};
+    for (const session of sessions) {
+      if (activeEnabledSessionIds.includes(session.id)) {
+        sessionLabels[session.id] = session.title;
+      }
+    }
     void FieldIQuickCapture.setOverlaySessions({
       sessionIds: activeEnabledSessionIds,
+      sessionLabels,
     })
       .then((res) => {
         setPermissionGranted(res.permissionGranted);
@@ -102,7 +109,7 @@ export function useQuickCaptureOverlay({
       .catch(() => {
         // Keep honest state cleanly
       });
-  }, [activeEnabledSessionIds, nativeSupported, sessionsLoaded]);
+  }, [activeEnabledSessionIds, nativeSupported, sessions, sessionsLoaded]);
 
   // Check permission & subscribe to native overlay tap events
   useEffect(() => {

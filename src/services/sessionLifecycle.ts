@@ -1,4 +1,4 @@
-export const SESSION_SCHEMA_VERSION = 3;
+export const SESSION_SCHEMA_VERSION = 4;
 
 export type SessionStatus = 'draft' | 'active' | 'paused' | 'completed';
 

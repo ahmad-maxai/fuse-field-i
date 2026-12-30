@@ -4,6 +4,7 @@ import {
   Camera,
   Clock,
   Eye,
+  Hash,
   MapPin,
   Phone,
   Users,
@@ -139,6 +140,21 @@ export function PinDetailModal({
                   {pin.contact.details}
                 </p>
               ) : null}
+            </div>
+          ) : null}
+
+          {pin.potentialUsers !== null ? (
+            <div className="squircle-card flex flex-col gap-0.5 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--clipmax-fg-muted)]">
+                <Hash className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} />
+                <span>P.U. — Potential Users</span>
+              </p>
+              <p className="font-mono-tabular text-[19px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+                {pin.potentialUsers}
+              </p>
+              <p className="text-[11px] leading-snug text-[var(--clipmax-fg-subtle)]">
+                Field estimate (individual observation · not confirmed users)
+              </p>
             </div>
           ) : null}
 

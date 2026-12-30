@@ -143,6 +143,10 @@ public class FieldIQuickCapturePlugin extends Plugin {
         Intent startIntent = new Intent(getContext(), FieldIOverlayService.class);
         startIntent.setAction(FieldIOverlayService.ACTION_UPDATE_SESSIONS);
         startIntent.putExtra(FieldIOverlayService.EXTRA_SESSION_IDS, ids.toArray(new String[0]));
+        JSObject labelsObj = call.getObject("sessionLabels");
+        if (labelsObj != null) {
+            startIntent.putExtra(FieldIOverlayService.EXTRA_SESSION_LABELS, labelsObj.toString());
+        }
         try {
             ContextCompat.startForegroundService(getContext(), startIntent);
             JSObject ret = new JSObject();
@@ -152,6 +156,37 @@ public class FieldIQuickCapturePlugin extends Plugin {
         } catch (Exception ex) {
             call.reject("Unable to start Quick Capture overlay service.", ex);
         }
+    }
+
+    @PluginMethod
+    public void drainPendingCaptures(PluginCall call) {
+        try {
+            org.json.JSONArray queued = FieldIQuickCaptureStore.drainWithPhotos(getContext());
+            JSArray out = new JSArray(queued.toString());
+            JSObject ret = new JSObject();
+            ret.put("items", out);
+            call.resolve(ret);
+        } catch (Exception ex) {
+            call.reject("Failed to read pending background Quick Capture records.", ex);
+        }
+    }
+
+    @PluginMethod
+    public void ackPendingCaptures(PluginCall call) {
+        JSArray arr = call.getArray("ids", new JSArray());
+        Set<String> acked = new HashSet<>();
+        try {
+            for (int i = 0; i < arr.length(); i++) {
+                String id = arr.getString(i);
+                if (id != null && !id.trim().isEmpty()) {
+                    acked.add(id.trim());
+                }
+            }
+        } catch (JSONException ignored) {}
+        int removed = FieldIQuickCaptureStore.acknowledgeIds(getContext(), acked);
+        JSObject ret = new JSObject();
+        ret.put("acknowledgedCount", removed);
+        call.resolve(ret);
     }
 
     @PluginMethod

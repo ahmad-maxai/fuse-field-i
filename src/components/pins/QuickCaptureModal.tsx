@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   FileText,
+  Hash,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   hasQuickCaptureContent,
+  parsePotentialUsersInput,
   sanitizeContact,
 } from '../../services/fieldPins';
 import { getCurrentDevicePosition } from '../../services/locationService';
@@ -25,7 +27,7 @@ import {
 import type { SessionRecord } from '../../services/sessionLifecycle';
 import type { CreateQuickCaptureInput } from '../../hooks/useFieldPins';
 
-type CaptureSection = 'note' | 'contact' | 'camera';
+type CaptureSection = 'note' | 'contact' | 'camera' | 'pu';
 
 interface CapturedPhotoDraft {
   mimeType: string;
@@ -85,6 +87,9 @@ export function QuickCaptureModal({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  // Section D: Potential Users (P.U.) — positive whole-number estimate
+  const [puRaw, setPuRaw] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -257,19 +262,29 @@ export function QuickCaptureModal({
     source: contactSource,
   });
 
+  const puTrimmed = puRaw.trim();
+  const parsedPu = parsePotentialUsersInput(puTrimmed);
+  const puValidationError =
+    puTrimmed.length > 0 && parsedPu === null
+      ? 'Enter a positive whole number (1 or greater).'
+      : null;
+
   const includedParts: string[] = [];
   if (note.trim().length > 0) includedParts.push('Note');
   if (contactDraft) includedParts.push('Contact');
   if (photo) includedParts.push('Photo');
+  if (parsedPu !== null) includedParts.push(`P.U. (${parsedPu})`);
 
   const canSubmit =
     !isSubmitting &&
+    !puValidationError &&
     activeSessions.length > 0 &&
     Boolean(selectedSessionId) &&
     hasQuickCaptureContent({
       note,
       contact: contactDraft,
       hasPhoto: Boolean(photo),
+      potentialUsers: parsedPu,
     });
 
   async function handleSubmit() {
@@ -282,14 +297,21 @@ export function QuickCaptureModal({
       setError('Select which active session should own this capture.');
       return;
     }
+    if (puValidationError) {
+      setError(puValidationError);
+      return;
+    }
     if (
       !hasQuickCaptureContent({
         note,
         contact: contactDraft,
         hasPhoto: Boolean(photo),
+        potentialUsers: parsedPu,
       })
     ) {
-      setError('Enter a note, add a contact, or take a photograph first.');
+      setError(
+        'Enter a note, add a contact, take a photograph, or record Potential Users (P.U.) first.',
+      );
       return;
     }
 
@@ -306,6 +328,7 @@ export function QuickCaptureModal({
         note: note.trim() || undefined,
         contact: contactDraft,
         photoData: photo,
+        potentialUsers: parsedPu,
         latitude: fix.latitude,
         longitude: fix.longitude,
         accuracyMeters: fix.accuracyMeters,
@@ -397,20 +420,22 @@ export function QuickCaptureModal({
           </div>
         )}
 
-        {/* Three independent section tabs */}
-        <div className="mt-3.5 grid grid-cols-3 gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-1">
+        {/* Four independent section tabs: Note | Contact | Camera | P.U. */}
+        <div className="mt-3.5 grid grid-cols-4 gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-1">
           {(
             [
               { id: 'note', label: 'Note', icon: FileText, active: note.trim().length > 0 },
               { id: 'contact', label: 'Contact', icon: Users, active: Boolean(contactDraft) },
               { id: 'camera', label: 'Camera', icon: Camera, active: Boolean(photo) },
+              { id: 'pu', label: 'P.U.', icon: Hash, active: parsedPu !== null },
             ] as const
           ).map(({ id, label, icon: Icon, active }) => (
             <button
               key={id}
               type="button"
+              data-testid={`quick-capture-tab-${id}`}
               onClick={() => setSection(id)}
-              className={`inline-flex h-9 items-center justify-center gap-1 rounded-full text-[12.5px] font-medium transition-colors ${
+              className={`inline-flex h-9 items-center justify-center gap-1 rounded-full px-1 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                 section === id
                   ? 'bg-[var(--clipmax-surface-secondary)] text-[var(--clipmax-fg-primary)]'
                   : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
@@ -654,6 +679,56 @@ export function QuickCaptureModal({
               ) : null}
             </div>
           ) : null}
+
+          {section === 'pu' ? (
+            <div className="flex flex-col gap-2.5">
+              <div>
+                <h3 className="text-[14px] font-semibold text-[var(--clipmax-fg-primary)]">
+                  P.U. — Potential Users
+                </h3>
+                <p className="mt-0.5 text-[12px] leading-snug text-[var(--clipmax-fg-muted)]">
+                  Field estimate of potential users at this location (positive whole
+                  number). Stored separately from confirmed users for future House
+                  Clusters spatial aggregation.
+                </p>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                data-testid="quick-capture-pu-input"
+                value={puRaw}
+                onChange={(e) => {
+                  setPuRaw(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g. 24"
+                aria-label="P.U. — Potential Users estimated count"
+                aria-invalid={puValidationError ? 'true' : undefined}
+                className="squircle-row font-mono-tabular min-h-[46px] border border-[var(--clipmax-border-control)] bg-[var(--clipmax-bg-main)] px-3.5 text-[17px] font-medium text-[var(--clipmax-fg-primary)] placeholder:text-[var(--clipmax-fg-subtle)] focus:border-[var(--clipmax-border-strong)] focus:outline-none"
+              />
+              {puValidationError ? (
+                <p
+                  role="alert"
+                  className="text-[12px] font-medium text-[var(--clipmax-fg-primary)]"
+                >
+                  {puValidationError}
+                </p>
+              ) : null}
+              {puRaw ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setPuRaw('')}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]"
+                  >
+                    <Trash2 className="h-3 w-3" strokeWidth={2} />
+                    <span>Clear P.U.</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {/* Submission preview & errors */}
@@ -661,7 +736,7 @@ export function QuickCaptureModal({
           <p className="text-[11.5px] text-[var(--clipmax-fg-muted)]">
             {includedParts.length > 0
               ? `Will save: ${includedParts.join(' · ')}`
-              : 'Add at least one item (Note, Contact, or Camera).'}
+              : 'Add at least one item (Note, Contact, Camera, or P.U.).'}
           </p>
 
           {error ? (

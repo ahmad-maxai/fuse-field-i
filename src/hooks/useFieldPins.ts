@@ -10,6 +10,10 @@ import {
   type FieldPinRecord,
 } from '../services/fieldPins';
 import {
+  FieldIQuickCapture,
+  isNativeAndroidQuickCaptureSupported,
+} from '../services/quickCaptureBridge';
+import {
   loadAllFieldPins,
   loadPinPhotoData,
   saveFieldPin,
@@ -35,6 +39,7 @@ export interface CreateObservationInput {
 }
 
 export interface CreateQuickCaptureInput {
+  id?: string;
   note?: string;
   contact?: Partial<FieldPinContact> | null;
   photoData?: {
@@ -44,10 +49,13 @@ export interface CreateQuickCaptureInput {
     capturedAt: number;
     nativePath?: string | null;
   } | null;
+  potentialUsers?: number | string | null;
+  puObservationId?: string;
   latitude: number;
   longitude: number;
   accuracyMeters?: number | null;
   sessionId: string;
+  createdAt?: number;
 }
 
 export interface UseFieldPinsResult {
@@ -74,9 +82,68 @@ export function useFieldPins(): UseFieldPinsResult {
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const photoCacheRef = useRef<Map<string, string>>(new Map());
   const mountedRef = useRef(true);
+  const drainingRef = useRef(false);
+
+  const drainNativeQueueIntoIndexedDb = useCallback(async () => {
+    if (!isNativeAndroidQuickCaptureSupported() || drainingRef.current) return false;
+    drainingRef.current = true;
+    try {
+      const { items } = await FieldIQuickCapture.drainPendingCaptures();
+      if (!Array.isArray(items) || items.length === 0) return false;
+
+      const ackedIds: string[] = [];
+      for (const raw of items) {
+        try {
+          const photoData =
+            raw.photoDataUrl && typeof raw.photoDataUrl === 'string'
+              ? {
+                  mimeType: raw.photoMimeType || 'image/jpeg',
+                  dataUrl: raw.photoDataUrl,
+                  byteSize: raw.photoByteSize ?? 0,
+                  capturedAt: raw.photoCapturedAt ?? raw.createdAt,
+                  nativePath: raw.photoPath ?? null,
+                }
+              : null;
+
+          const { pin, storedPhoto } = createQuickCapturePin({
+            id: raw.id,
+            note: raw.note,
+            contact: raw.contact ?? null,
+            photoData,
+            potentialUsers: raw.potentialUsers ?? null,
+            puObservationId: raw.puObservationId,
+            latitude: raw.latitude,
+            longitude: raw.longitude,
+            accuracyMeters: raw.accuracyMeters ?? null,
+            sessionId: raw.sessionId,
+            now: raw.createdAt,
+          });
+
+          await saveFieldPin(pin, storedPhoto);
+          if (storedPhoto) {
+            photoCacheRef.current.set(storedPhoto.id, storedPhoto.dataUrl);
+          }
+          ackedIds.push(raw.id);
+        } catch {
+          // Leave any unpersisted entry strictly in the native queue for retry
+        }
+      }
+
+      if (ackedIds.length > 0) {
+        await FieldIQuickCapture.ackPendingCaptures({ ids: ackedIds });
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      drainingRef.current = false;
+    }
+  }, []);
 
   const loadPins = useCallback(async () => {
     try {
+      await drainNativeQueueIntoIndexedDb();
       const records = await loadAllFieldPins();
       if (!mountedRef.current) return;
       setPins(records);
@@ -91,15 +158,26 @@ export function useFieldPins(): UseFieldPinsResult {
       );
       setIsLoaded(true);
     }
-  }, []);
+  }, [drainNativeQueueIntoIndexedDb]);
 
   useEffect(() => {
     mountedRef.current = true;
     void loadPins();
+
+    function handleVisible() {
+      if (document.visibilityState === 'visible') {
+        void drainNativeQueueIntoIndexedDb().then((drained) => {
+          if (drained) void loadPins();
+        });
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisible);
     return () => {
       mountedRef.current = false;
+      document.removeEventListener('visibilitychange', handleVisible);
     };
-  }, [loadPins]);
+  }, [drainNativeQueueIntoIndexedDb, loadPins]);
 
   const dismissStorageError = useCallback(() => {
     setStorageError(null);
@@ -151,7 +229,10 @@ export function useFieldPins(): UseFieldPinsResult {
 
   const createQuickCapture = useCallback(
     async (input: CreateQuickCaptureInput): Promise<FieldPinRecord> => {
-      const { pin, storedPhoto } = createQuickCapturePin(input);
+      const { pin, storedPhoto } = createQuickCapturePin({
+        ...input,
+        now: input.createdAt,
+      });
       try {
         await saveFieldPin(pin, storedPhoto);
         if (storedPhoto) {

@@ -38,6 +38,7 @@ public class FieldIOverlayService extends Service {
     static final String ACTION_UPDATE_SESSIONS = "com.fuse.fieldi.ACTION_OVERLAY_UPDATE_SESSIONS";
     static final String ACTION_HIDE_OVERLAY = "com.fuse.fieldi.ACTION_OVERLAY_HIDE";
     static final String EXTRA_SESSION_IDS = "sessionIds";
+    static final String EXTRA_SESSION_LABELS = "sessionLabels";
     static final String EXTRA_OPEN_QUICK_CAPTURE = "com.fuse.fieldi.EXTRA_OPEN_QUICK_CAPTURE";
     static final String EXTRA_TARGET_SESSION_ID = "com.fuse.fieldi.EXTRA_TARGET_SESSION_ID";
 
@@ -111,6 +112,10 @@ public class FieldIOverlayService extends Service {
                     Collections.addAll(enabledSessionIds, incoming);
                 }
                 saveEnabledSessionIds(this, enabledSessionIds);
+                String labelsJson = intent.getStringExtra(EXTRA_SESSION_LABELS);
+                if (labelsJson != null) {
+                    FieldIQuickCaptureStore.saveSessionLabels(this, labelsJson);
+                }
             }
         }
 
@@ -251,9 +256,13 @@ public class FieldIOverlayService extends Service {
     }
 
     private void openQuickCapture() {
-        Intent launch = new Intent(this, MainActivity.class);
-        launch.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        launch.putExtra(EXTRA_OPEN_QUICK_CAPTURE, true);
+        Intent launch = new Intent(this, FieldIQuickCaptureActivity.class);
+        launch.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        );
         if (enabledSessionIds.size() == 1) {
             launch.putExtra(EXTRA_TARGET_SESSION_ID, enabledSessionIds.iterator().next());
         }
@@ -307,9 +316,16 @@ public class FieldIOverlayService extends Service {
     }
 
     private Notification buildNotification() {
-        Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        openIntent.putExtra(EXTRA_OPEN_QUICK_CAPTURE, true);
+        Intent openIntent = new Intent(this, FieldIQuickCaptureActivity.class);
+        openIntent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        );
+        if (enabledSessionIds.size() == 1) {
+            openIntent.putExtra(EXTRA_TARGET_SESSION_ID, enabledSessionIds.iterator().next());
+        }
         int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
             ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
             : PendingIntent.FLAG_UPDATE_CURRENT;
