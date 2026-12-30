@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Map as MapLibreMap,
+  Marker as MapLibreMarker,
   setWorkerUrl,
   type ErrorEvent as MapErrorEvent,
 } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import type { DeviceLocationFix } from '../../services/locationService';
 
 setWorkerUrl(maplibreWorkerUrl);
 import type {
@@ -28,6 +30,12 @@ import {
 import type { UiTheme } from '../../theme/tokens';
 import { ExplodedSpatialStack } from './ExplodedSpatialStack';
 
+export interface MapRecenterRequest {
+  id: number;
+  latitude: number;
+  longitude: number;
+}
+
 export interface MapCanvasProps {
   selectedStyle: MapStyleId;
   viewMode: MapViewMode;
@@ -38,6 +46,8 @@ export interface MapCanvasProps {
   camera: MapCameraState;
   onCameraChange: (next: MapCameraState) => void;
   onAttributionChange: (items: readonly AttributionEntry[]) => void;
+  deviceLocation?: DeviceLocationFix | null;
+  recenterRequest?: MapRecenterRequest | null;
 }
 
 type MapStatus = 'loading' | 'ready' | 'error' | 'unavailable';
@@ -52,6 +62,8 @@ export function MapCanvas({
   camera,
   onCameraChange,
   onAttributionChange,
+  deviceLocation = null,
+  recenterRequest = null,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -59,9 +71,17 @@ export function MapCanvas({
   const cameraRef = useRef<MapCameraState>(camera);
   const onCameraChangeRef = useRef(onCameraChange);
   const styleSignatureRef = useRef<string>('');
+  const locationMarkerRef = useRef<MapLibreMarker | null>(null);
+  const accuracyMarkerRef = useRef<MapLibreMarker | null>(null);
+  const accuracyRingElRef = useRef<HTMLDivElement | null>(null);
+  const deviceLocationRef = useRef<DeviceLocationFix | null>(deviceLocation);
+  const hasAutoCenteredRef = useRef(false);
+  const lastRecenterIdRef = useRef<number | null>(null);
   const targetPitchRef = useRef<number>(
     explodedOpen ? 52 : viewMode === '3d' ? 50 : 0,
   );
+
+  deviceLocationRef.current = deviceLocation;
 
   cameraRef.current = camera;
   onCameraChangeRef.current = onCameraChange;
@@ -78,6 +98,30 @@ export function MapCanvas({
   );
   const [mapReady, setMapReady] = useState(false);
 
+  const syncAccuracyRingScale = useCallback((map: MapLibreMap) => {
+    const ringEl = accuracyRingElRef.current;
+    const fix = deviceLocationRef.current;
+    if (!ringEl || !fix || fix.accuracyMeters === null || fix.accuracyMeters <= 0) {
+      if (ringEl) ringEl.style.display = 'none';
+      return;
+    }
+    const zoom = map.getZoom();
+    const metersPerPixel =
+      (156543.03392 * Math.cos((fix.latitude * Math.PI) / 180)) /
+      Math.pow(2, zoom);
+    if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) {
+      ringEl.style.display = 'none';
+      return;
+    }
+    const diameterPx = Math.min(
+      260,
+      Math.max(24, (fix.accuracyMeters * 2) / metersPerPixel),
+    );
+    ringEl.style.display = 'block';
+    ringEl.style.width = `${diameterPx}px`;
+    ringEl.style.height = `${diameterPx}px`;
+  }, []);
+
   const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
     const center = map.getCenter();
     const zoom = map.getZoom();
@@ -89,7 +133,8 @@ export function MapCanvas({
     );
     boundsRef.current = nextBounds;
     setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
-  }, []);
+    syncAccuracyRingScale(map);
+  }, [syncAccuracyRingScale]);
 
   // Initialize MapLibre GL JS WebGL engine once
   useEffect(() => {
@@ -189,6 +234,11 @@ export function MapCanvas({
 
     return () => {
       disposed = true;
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      accuracyMarkerRef.current?.remove();
+      accuracyMarkerRef.current = null;
+      accuracyRingElRef.current = null;
       mapRef.current = null;
       setMapReady(false);
       map?.remove();
@@ -295,6 +345,98 @@ export function MapCanvas({
     if (!map || !mapReady) return;
     syncProjectedGeometry(map);
   }, [explodedOpen, layerVisibility, mapReady, syncProjectedGeometry]);
+
+  // Keep native MapLibre device-location Marker and metric accuracy ring synced to real GPS fix
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    if (!deviceLocation) {
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      accuracyMarkerRef.current?.remove();
+      accuracyMarkerRef.current = null;
+      accuracyRingElRef.current = null;
+      return;
+    }
+
+    const lngLat: [number, number] = [
+      deviceLocation.longitude,
+      deviceLocation.latitude,
+    ];
+
+    // Accuracy halo marker (rendered beneath the crisp device puck)
+    if (!accuracyMarkerRef.current) {
+      const ringEl = document.createElement('div');
+      ringEl.setAttribute('aria-hidden', 'true');
+      ringEl.dataset.testid = 'device-location-accuracy-ring';
+      ringEl.className =
+        'pointer-events-none rounded-full border border-[rgba(232,234,237,0.55)] bg-[rgba(232,234,237,0.14)]';
+      accuracyRingElRef.current = ringEl;
+
+      accuracyMarkerRef.current = new MapLibreMarker({
+        element: ringEl,
+        anchor: 'center',
+        pitchAlignment: 'map',
+        rotationAlignment: 'map',
+      })
+        .setLngLat(lngLat)
+        .addTo(map);
+    } else {
+      accuracyMarkerRef.current.setLngLat(lngLat);
+    }
+
+    // Device position puck marker (monochrome FIELD-I style, clearly distinct from teardrop pins)
+    if (!locationMarkerRef.current) {
+      const puckWrapper = document.createElement('div');
+      puckWrapper.setAttribute('role', 'img');
+      puckWrapper.setAttribute('aria-label', 'Current device location');
+      puckWrapper.dataset.testid = 'device-location-marker';
+      puckWrapper.className =
+        'pointer-events-none relative flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#202124] bg-[#E8EAED] shadow-[0_2px_10px_rgba(0,0,0,0.55)]';
+
+      const innerCore = document.createElement('span');
+      innerCore.className = 'h-2 w-2 rounded-full bg-[#303134]';
+      puckWrapper.appendChild(innerCore);
+
+      locationMarkerRef.current = new MapLibreMarker({
+        element: puckWrapper,
+        anchor: 'center',
+      })
+        .setLngLat(lngLat)
+        .addTo(map);
+    } else {
+      locationMarkerRef.current.setLngLat(lngLat);
+    }
+
+    syncAccuracyRingScale(map);
+
+    // Smoothly center on the user's real device location once on initial fix acquisition
+    if (!hasAutoCenteredRef.current) {
+      hasAutoCenteredRef.current = true;
+      map.easeTo({
+        center: lngLat,
+        zoom: Math.max(map.getZoom(), 15),
+        duration: 600,
+        essential: true,
+      });
+    }
+  }, [deviceLocation, mapReady, syncAccuracyRingScale]);
+
+  // Honor explicit user-initiated recenter requests
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !recenterRequest) return;
+    if (lastRecenterIdRef.current === recenterRequest.id) return;
+    lastRecenterIdRef.current = recenterRequest.id;
+
+    map.easeTo({
+      center: [recenterRequest.longitude, recenterRequest.latitude],
+      zoom: Math.max(map.getZoom(), 15),
+      duration: 500,
+      essential: true,
+    });
+  }, [recenterRequest, mapReady]);
 
   return (
     <div

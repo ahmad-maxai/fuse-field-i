@@ -12,10 +12,18 @@ export {
   type ExplodedSpatialStackProps,
 } from './ExplodedSpatialStack';
 export {
+  LocationStatusPill,
+  type LocationStatusPillProps,
+} from './LocationStatusPill';
+export {
   MapAttribution,
   type MapAttributionProps,
 } from './MapAttribution';
-export { MapCanvas, type MapCanvasProps } from './MapCanvas';
+export {
+  MapCanvas,
+  type MapCanvasProps,
+  type MapRecenterRequest,
+} from './MapCanvas';
 export {
   MapControlSheet,
   type MapControlSheetProps,

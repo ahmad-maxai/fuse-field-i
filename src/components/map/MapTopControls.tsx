@@ -1,4 +1,13 @@
-import { CircleUserRound, Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import {
+  CircleUserRound,
+  Loader2,
+  LocateFixed,
+  LocateOff,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
+import type { LocationServiceStatus } from '../../services/locationService';
 import type { UiTheme } from '../../theme/tokens';
 import type { OverlayOriginRect } from '../../types/navigation';
 import { FloatingSurface, IconButton } from '../ui';
@@ -8,6 +17,9 @@ export interface MapTopControlsProps {
   onToggleTheme: () => void;
   onOpenSettings: (origin: OverlayOriginRect) => void;
   onOpenProfile: (origin: OverlayOriginRect) => void;
+  locationStatus?: LocationServiceStatus;
+  hasLocationFix?: boolean;
+  onRecenter?: () => void;
 }
 
 function toOriginRect(element: HTMLElement): OverlayOriginRect {
@@ -25,8 +37,26 @@ export function MapTopControls({
   onToggleTheme,
   onOpenSettings,
   onOpenProfile,
+  locationStatus = 'idle',
+  hasLocationFix = false,
+  onRecenter,
 }: MapTopControlsProps) {
   const isLight = theme === 'light';
+  const isLocating =
+    locationStatus === 'acquiring' || locationStatus === 'checking-permission';
+  const isLocationUnavailable =
+    locationStatus === 'permission-denied' ||
+    locationStatus === 'permission-permanently-denied' ||
+    locationStatus === 'services-disabled' ||
+    locationStatus === 'error';
+
+  const locateLabel = isLocating
+    ? 'Acquiring current location'
+    : isLocationUnavailable
+      ? 'Retry device location'
+      : hasLocationFix
+        ? 'Recenter map on your location'
+        : 'Locate my device';
 
   return (
     <>
@@ -58,8 +88,8 @@ export function MapTopControls({
         </FloatingSurface>
       </div>
 
-      {/* Top-right circular Profile button */}
-      <div className="fixed z-20 safe-top-offset safe-right-offset">
+      {/* Top-right circular Profile button + compact Recenter/Locate button */}
+      <div className="fixed z-20 flex flex-col items-center gap-2 safe-top-offset safe-right-offset">
         <IconButton
           surface="floating"
           size="lg"
@@ -72,6 +102,36 @@ export function MapTopControls({
             strokeWidth={1.5}
           />
         </IconButton>
+
+        {onRecenter ? (
+          <IconButton
+            surface="floating"
+            size="md"
+            label={locateLabel}
+            aria-busy={isLocating}
+            data-testid="map-recenter-btn"
+            onClick={onRecenter}
+            className="bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)]"
+          >
+            {isLocating ? (
+              <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={1.9} />
+            ) : isLocationUnavailable ? (
+              <LocateOff
+                className="h-[18px] w-[18px] text-[var(--clipmax-fg-muted)]"
+                strokeWidth={1.9}
+              />
+            ) : (
+              <LocateFixed
+                className={`h-[18px] w-[18px] ${
+                  hasLocationFix
+                    ? 'text-[var(--clipmax-fg-primary)]'
+                    : 'text-[var(--clipmax-fg-muted)]'
+                }`}
+                strokeWidth={1.9}
+              />
+            )}
+          </IconButton>
+        ) : null}
       </div>
     </>
   );

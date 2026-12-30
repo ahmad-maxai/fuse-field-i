@@ -7,6 +7,7 @@ import type {
 } from '../../data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
 import type { SessionRecord } from '../../data/sessionVisualFixtures';
+import type { DeviceLocationFix } from '../../services/locationService';
 import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
 import { Divider, FloatingSurface } from '../ui';
@@ -42,6 +43,7 @@ export interface DestinationShellPanelProps {
   analyticsPreviewTarget: AnalyticsSecondaryPreviewTarget | null;
   onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
   onCloseAnalyticsSecondary: () => void;
+  deviceLocation?: DeviceLocationFix | null;
 }
 
 export function DestinationShellPanel({
@@ -67,6 +69,7 @@ export function DestinationShellPanel({
   analyticsPreviewTarget,
   onOpenAnalyticsSecondary,
   onCloseAnalyticsSecondary,
+  deviceLocation = null,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
   const isAnalytics = activeDestination === 'analytics';
@@ -86,6 +89,7 @@ export function DestinationShellPanel({
             <MapAttribution
               camera={camera}
               attributionItems={attributionItems}
+              deviceLocation={deviceLocation}
             />
 
             <AnimatePresence initial={false}>

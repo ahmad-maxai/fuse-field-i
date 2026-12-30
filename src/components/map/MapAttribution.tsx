@@ -1,22 +1,25 @@
 import { useState } from 'react';
 import { Info } from 'lucide-react';
 import type { MapCameraState } from '../../data/mapVisualConfig';
+import type { DeviceLocationFix } from '../../services/locationService';
 import type { AttributionEntry } from '../../services/mapProvider';
 
 export interface MapAttributionProps {
   camera: MapCameraState;
   attributionItems: readonly AttributionEntry[];
+  deviceLocation?: DeviceLocationFix | null;
 }
 
 export function MapAttribution({
   camera,
   attributionItems,
+  deviceLocation = null,
 }: MapAttributionProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <div className="pointer-events-auto relative mb-1.5 flex w-full max-w-[480px] items-center justify-between gap-2 px-1">
-      {/* Real camera geographic coordinate & zoom readout (not a GPS claim) */}
+      {/* Camera geographic coordinate & zoom readout (+ real GPS accuracy when live fix exists) */}
       <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-2.5 py-1 text-[10px] text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm">
         <span className="font-mono-tabular truncate">
           {camera.center[1].toFixed(4)}, {camera.center[0].toFixed(4)}
@@ -25,6 +28,18 @@ export function MapAttribution({
         <span className="font-mono-tabular shrink-0">
           z{camera.zoom.toFixed(1)}
         </span>
+        {deviceLocation && deviceLocation.accuracyMeters !== null ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span
+              data-testid="map-gps-accuracy"
+              title="Live GPS horizontal accuracy"
+              className="font-mono-tabular shrink-0 text-[var(--clipmax-fg-primary)]"
+            >
+              ±{Math.round(deviceLocation.accuracyMeters)}m
+            </span>
+          </>
+        ) : null}
       </div>
 
       {/* Unobtrusive attribution control */}

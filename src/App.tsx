@@ -27,7 +27,13 @@ import {
   AnalyticsPlaceholderOverlay,
   AreaCoveredScreen,
 } from './components/analytics';
-import { MapCanvas, MapTopControls } from './components/map';
+import {
+  LocationStatusPill,
+  MapCanvas,
+  MapTopControls,
+  type MapRecenterRequest,
+} from './components/map';
+import { useDeviceLocation } from './hooks/useDeviceLocation';
 import {
   NewSessionModal,
   SessionDetailOverlay,
@@ -141,7 +147,31 @@ export default function App() {
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
   const [analyticsPreviewTarget, setAnalyticsPreviewTarget] =
     useState<AnalyticsSecondaryPreviewTarget | null>(null);
+  const {
+    status: locationStatus,
+    position: deviceLocation,
+    error: locationError,
+    noticeDismissed: locationNoticeDismissed,
+    locateNow: locateDeviceNow,
+    dismissNotice: dismissLocationNotice,
+  } = useDeviceLocation();
+  const [recenterRequest, setRecenterRequest] =
+    useState<MapRecenterRequest | null>(null);
+  const recenterSeqRef = useRef(0);
   const syncTimersRef = useRef<Record<string, number>>({});
+
+  const handleRecenterOnDevice = useCallback(async () => {
+    const freshFix = await locateDeviceNow();
+    const target = freshFix ?? deviceLocation;
+    if (target) {
+      recenterSeqRef.current += 1;
+      setRecenterRequest({
+        id: recenterSeqRef.current,
+        latitude: target.latitude,
+        longitude: target.longitude,
+      });
+    }
+  }, [locateDeviceNow, deviceLocation]);
 
   useEffect(() => {
     const timers = syncTimersRef.current;
@@ -299,6 +329,8 @@ export default function App() {
           camera={camera}
           onCameraChange={setCamera}
           onAttributionChange={setAttributionItems}
+          deviceLocation={deviceLocation}
+          recenterRequest={recenterRequest}
         />
 
         {!controlsHidden ? (
@@ -309,6 +341,25 @@ export default function App() {
                 onToggleTheme={handleToggleTheme}
                 onOpenSettings={handleOpenSettings}
                 onOpenProfile={handleOpenProfile}
+                locationStatus={
+                  activeDestination === 'map' ? locationStatus : undefined
+                }
+                hasLocationFix={Boolean(deviceLocation)}
+                onRecenter={
+                  activeDestination === 'map'
+                    ? handleRecenterOnDevice
+                    : undefined
+                }
+              />
+            ) : null}
+
+            {activeDestination === 'map' ? (
+              <LocationStatusPill
+                status={locationStatus}
+                error={locationError}
+                dismissed={locationNoticeDismissed}
+                onRetry={handleRecenterOnDevice}
+                onDismiss={dismissLocationNotice}
               />
             ) : null}
 
@@ -338,6 +389,7 @@ export default function App() {
               analyticsPreviewTarget={analyticsPreviewTarget}
               onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
               onCloseAnalyticsSecondary={() => setAnalyticsPreviewTarget(null)}
+              deviceLocation={deviceLocation}
             />
           </>
         ) : null}
