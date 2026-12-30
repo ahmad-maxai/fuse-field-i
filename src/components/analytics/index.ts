@@ -1,8 +1,4 @@
 export {
-  AnalyticsPlaceholderOverlay,
-  type AnalyticsPlaceholderOverlayProps,
-} from './AnalyticsPlaceholderOverlay';
-export {
   AnalyticsScreen,
   type AnalyticsScreenProps,
 } from './AnalyticsScreen';
@@ -15,3 +11,7 @@ export {
   type FourCornerExpandIconProps,
 } from './FourCornerExpandIcon';
 export { PinsScreen, type PinsScreenProps } from './PinsScreen';
+export {
+  SessionAnalyticsOverlay,
+  type SessionAnalyticsOverlayProps,
+} from './SessionAnalyticsOverlay';

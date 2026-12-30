@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { X } from 'lucide-react';
 import {
@@ -10,6 +10,11 @@ import {
   type MapViewMode,
 } from './data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
+import {
+  ANALYTICS_TIME_RANGE_OPTIONS,
+  computeFieldAnalytics,
+  type AnalyticsTimeRange,
+} from './services/analyticsEngine';
 import { useSessions } from './hooks/useSessions';
 import { useSessionRecording } from './hooks/useSessionRecording';
 import { useNetworkMonitoring } from './hooks/useNetworkMonitoring';
@@ -32,8 +37,8 @@ import {
   type UiTheme,
 } from './theme/tokens';
 import {
-  AnalyticsPlaceholderOverlay,
   AreaCoveredScreen,
+  SessionAnalyticsOverlay,
 } from './components/analytics';
 import {
   HouseClusterInspectionCard,
@@ -177,6 +182,7 @@ export default function App() {
     updateSessionNetworkMeta,
   } = useSessions();
   const {
+    samplesBySession,
     telemetryBySession,
     recordingStatusBySession,
     recordingErrorBySession,
@@ -210,6 +216,14 @@ export default function App() {
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
   const [analyticsPreviewTarget, setAnalyticsPreviewTarget] =
     useState<AnalyticsSecondaryPreviewTarget | null>(null);
+  const [analyticsTimeRange, setAnalyticsTimeRange] =
+    useState<AnalyticsTimeRange>('all-time');
+  const [analyticsSessionFilterId, setAnalyticsSessionFilterId] = useState<
+    string | 'all'
+  >('all');
+  const [selectedAnalyticsSessionId, setSelectedAnalyticsSessionId] = useState<
+    string | null
+  >(null);
 
   // Field Observations, Waypoints & Session Quick Capture (IndexedDB v3)
   const {
@@ -302,8 +316,10 @@ export default function App() {
   );
 
   const {
+    observations: puObservations,
     houseClustersGeoJson,
     groupingRadiusMeters,
+    maxAccuracyMeters: houseClusterMaxAccuracyMeters,
     setGroupingRadiusMeters,
     setSelectedFeatureId: setSelectedHouseClusterId,
     selectedFeature: selectedHouseClusterItem,
@@ -312,6 +328,72 @@ export default function App() {
     pins,
     pinsLoaded,
   });
+
+  const analyticsData = useMemo(
+    () =>
+      computeFieldAnalytics({
+        sessions,
+        samplesBySession,
+        pins,
+        puObservations,
+        networkMeasurements,
+        recordingStatusBySession,
+        groupingRadiusMeters,
+        maxAccuracyMeters: houseClusterMaxAccuracyMeters,
+        filter: {
+          timeRange: analyticsTimeRange,
+          sessionId: analyticsSessionFilterId,
+        },
+        nowMs: sessionsNowMs,
+      }),
+    [
+      sessions,
+      samplesBySession,
+      pins,
+      puObservations,
+      networkMeasurements,
+      recordingStatusBySession,
+      groupingRadiusMeters,
+      houseClusterMaxAccuracyMeters,
+      analyticsTimeRange,
+      analyticsSessionFilterId,
+      sessionsNowMs,
+    ],
+  );
+
+  // Clear stale session filter if that session no longer exists
+  useEffect(() => {
+    if (
+      analyticsSessionFilterId !== 'all' &&
+      !sessions.some((s) => s.id === analyticsSessionFilterId)
+    ) {
+      setAnalyticsSessionFilterId('all');
+    }
+  }, [analyticsSessionFilterId, sessions]);
+
+  const analyticsFilterSummaryLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (analyticsSessionFilterId !== 'all') {
+      const sess = sessions.find((s) => s.id === analyticsSessionFilterId);
+      if (sess) parts.push(sess.code);
+    }
+    if (analyticsTimeRange !== 'all-time') {
+      const opt = ANALYTICS_TIME_RANGE_OPTIONS.find(
+        (item) => item.id === analyticsTimeRange,
+      );
+      if (opt) parts.push(opt.label);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }, [analyticsSessionFilterId, analyticsTimeRange, sessions]);
+
+  const selectedAnalyticsBreakdown = useMemo(() => {
+    if (!selectedAnalyticsSessionId) return null;
+    return (
+      analyticsData.sessionBreakdowns.find(
+        (item) => item.session.id === selectedAnalyticsSessionId,
+      ) ?? null
+    );
+  }, [analyticsData.sessionBreakdowns, selectedAnalyticsSessionId]);
 
   const handleSelectHouseCluster = useCallback(
     (featureId: string) => {
@@ -357,10 +439,19 @@ export default function App() {
     }
   }, [locateDeviceNow, deviceLocation]);
 
-  const handleViewAnalytics = useCallback(() => {
+  const handleViewAnalytics = useCallback((sessionId?: string) => {
     setSelectedSessionId(null);
+    setSelectedAnalyticsSessionId(null);
     setAnalyticsPreviewTarget(null);
+    if (sessionId) {
+      setAnalyticsSessionFilterId(sessionId);
+    }
     setActiveDestination('analytics');
+  }, []);
+
+  const handleOpenSessionAnalytics = useCallback((sessionId: string) => {
+    setSelectedAnalyticsSessionId(sessionId);
+    setAnalyticsPreviewTarget('session-activity');
   }, []);
 
   const handleViewRouteOnMap = useCallback(
@@ -932,8 +1023,17 @@ export default function App() {
               }}
               onDismissSessionsError={handleDismissSessionsError}
               analyticsPreviewTarget={analyticsPreviewTarget}
+              analyticsData={analyticsData}
+              analyticsTimeRange={analyticsTimeRange}
+              analyticsSessionFilterId={analyticsSessionFilterId}
+              onChangeAnalyticsTimeRange={setAnalyticsTimeRange}
+              onChangeAnalyticsSessionFilterId={setAnalyticsSessionFilterId}
               onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
-              onCloseAnalyticsSecondary={() => setAnalyticsPreviewTarget(null)}
+              onOpenSessionAnalytics={handleOpenSessionAnalytics}
+              onCloseAnalyticsSecondary={() => {
+                setAnalyticsPreviewTarget(null);
+                setSelectedAnalyticsSessionId(null);
+              }}
               deviceLocation={deviceLocation}
               pins={pins}
               pinsLoaded={pinsLoaded}
@@ -994,7 +1094,7 @@ export default function App() {
                 void openDeviceAppSettings();
               }}
               onViewRouteOnMap={handleViewRouteOnMap}
-              onViewAnalytics={handleViewAnalytics}
+              onViewAnalytics={() => handleViewAnalytics(selectedSession.id)}
               overlaySupported={nativeOverlaySupported}
               overlayPermissionGranted={overlayPermissionGranted}
               isOverlayEnabled={isSessionOverlayEnabled(selectedSession.id)}
@@ -1052,13 +1152,37 @@ export default function App() {
             <AreaCoveredScreen
               key="area-covered-screen"
               theme={theme}
+              analytics={analyticsData}
+              deviceLocation={deviceLocation}
+              activeFilterLabel={analyticsFilterSummaryLabel}
+              nowMs={sessionsNowMs}
               onBack={() => setAnalyticsPreviewTarget(null)}
             />
-          ) : analyticsPreviewTarget && analyticsPreviewTarget !== 'pins' ? (
-            <AnalyticsPlaceholderOverlay
-              key={`analytics-preview-${analyticsPreviewTarget}`}
-              target={analyticsPreviewTarget}
-              onClose={() => setAnalyticsPreviewTarget(null)}
+          ) : analyticsPreviewTarget === 'session-activity' &&
+            selectedAnalyticsBreakdown ? (
+            <SessionAnalyticsOverlay
+              key={`session-analytics-${selectedAnalyticsBreakdown.session.id}`}
+              breakdown={selectedAnalyticsBreakdown}
+              nowMs={sessionsNowMs}
+              onClose={() => {
+                setAnalyticsPreviewTarget(null);
+                setSelectedAnalyticsSessionId(null);
+              }}
+              onViewOnAreaCovered={(sessionId) => {
+                setAnalyticsSessionFilterId(sessionId);
+                setSelectedAnalyticsSessionId(null);
+                setAnalyticsPreviewTarget('area-covered');
+              }}
+              onViewRouteOnMap={(sessionId) => {
+                setSelectedAnalyticsSessionId(null);
+                handleViewRouteOnMap(sessionId);
+              }}
+              onOpenSessionDetail={(sessionId) => {
+                setSelectedAnalyticsSessionId(null);
+                setAnalyticsPreviewTarget(null);
+                setActiveDestination('session');
+                setSelectedSessionId(sessionId);
+              }}
             />
           ) : null}
         </AnimatePresence>
