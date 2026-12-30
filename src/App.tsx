@@ -13,6 +13,7 @@ import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixt
 import { useSessions } from './hooks/useSessions';
 import { useSessionRecording } from './hooks/useSessionRecording';
 import { useNetworkMonitoring } from './hooks/useNetworkMonitoring';
+import { useHouseClusters } from './hooks/useHouseClusters';
 import { useFieldPins } from './hooks/useFieldPins';
 import { useQuickCaptureOverlay } from './hooks/useQuickCaptureOverlay';
 import type { FieldPinRecord } from './services/fieldPins';
@@ -35,6 +36,7 @@ import {
   AreaCoveredScreen,
 } from './components/analytics';
 import {
+  HouseClusterInspectionCard,
   LocationStatusPill,
   MapCanvas,
   MapTopControls,
@@ -297,6 +299,40 @@ export default function App() {
   });
   const [selectedNetworkId, setSelectedNetworkId] = useState<string | null>(
     null,
+  );
+
+  const {
+    houseClustersGeoJson,
+    groupingRadiusMeters,
+    setGroupingRadiusMeters,
+    setSelectedFeatureId: setSelectedHouseClusterId,
+    selectedFeature: selectedHouseClusterItem,
+    multiObservationClusterCount,
+  } = useHouseClusters({
+    pins,
+    pinsLoaded,
+  });
+
+  const handleSelectHouseCluster = useCallback(
+    (featureId: string) => {
+      setSelectedNetworkId(null);
+      setSelectedHouseClusterId(featureId);
+    },
+    [setSelectedHouseClusterId],
+  );
+
+  const handleSelectNetworkMeasurement = useCallback(
+    (measurementId: string) => {
+      setSelectedHouseClusterId(null);
+      setSelectedNetworkId(measurementId);
+    },
+    [setSelectedHouseClusterId],
+  );
+
+  const resolveClusterSessionTitle = useCallback(
+    (sessionId: string) =>
+      sessions.find((item) => item.id === sessionId)?.title ?? null,
+    [sessions],
   );
   const [recenterRequest, setRecenterRequest] =
     useState<MapRecenterRequest | null>(null);
@@ -652,7 +688,10 @@ export default function App() {
           pinFocusRequest={pinFocusRequest}
           onSelectPin={handleSelectMapPin}
           networkStrengthGeoJson={networkStrengthGeoJson}
-          onSelectNetworkMeasurement={setSelectedNetworkId}
+          onSelectNetworkMeasurement={handleSelectNetworkMeasurement}
+          houseClustersGeoJson={houseClustersGeoJson}
+          houseClusterCount={multiObservationClusterCount}
+          onSelectHouseCluster={handleSelectHouseCluster}
           isPickingLocation={isPickingMapLocation}
           onPickLocation={handleMapPickLocation}
         />
@@ -837,6 +876,19 @@ export default function App() {
                   </p>
                 </div>
               </div>
+            ) : null}
+
+            {activeDestination === 'map' &&
+            !isPickingMapLocation &&
+            layerVisibility['house-clusters'] &&
+            selectedHouseClusterItem ? (
+              <HouseClusterInspectionCard
+                item={selectedHouseClusterItem}
+                groupingRadiusMeters={groupingRadiusMeters}
+                sessionTitleResolver={resolveClusterSessionTitle}
+                onChangeGroupingRadius={setGroupingRadiusMeters}
+                onClose={() => setSelectedHouseClusterId(null)}
+              />
             ) : null}
 
             <DestinationShellPanel
