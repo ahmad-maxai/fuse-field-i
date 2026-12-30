@@ -1,4 +1,5 @@
 import { AlertCircle, RotateCcw, X } from 'lucide-react';
+import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import type { SessionDateGroupData } from '../../services/sessionLifecycle';
 import { DragHandle, FloatingScrollViewport } from '../ui';
 import { SessionHistory } from './SessionHistory';
@@ -8,12 +9,17 @@ export interface SessionBottomSheetProps {
   groups: readonly SessionDateGroupData[];
   totalCount: number;
   activeCount: number;
+  recordingCount: number;
   pausedCount: number;
   draftCount: number;
   interruptedCount: number;
+  totalSampleCount: number;
   isLoaded: boolean;
   storageError: string | null;
   nowMs: number;
+  recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
+  sampleCountBySession: Readonly<Record<string, number>>;
+  distanceBySession: Readonly<Record<string, number>>;
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
   onRetryLoad?: () => void;
@@ -24,23 +30,34 @@ export function SessionBottomSheet({
   groups,
   totalCount,
   activeCount,
+  recordingCount,
   pausedCount,
   draftCount,
   interruptedCount,
+  totalSampleCount,
   isLoaded,
   storageError,
   nowMs,
+  recordingStatusBySession,
+  sampleCountBySession,
+  distanceBySession,
   onSelectSession,
   onOpenNewSession,
   onRetryLoad,
   onDismissStorageError,
 }: SessionBottomSheetProps) {
   const summaryParts: string[] = [];
-  if (activeCount > 0) summaryParts.push(`${activeCount} active`);
+  if (recordingCount > 0) summaryParts.push(`${recordingCount} recording`);
+  else if (activeCount > 0) summaryParts.push(`${activeCount} active`);
   if (pausedCount > 0) summaryParts.push(`${pausedCount} paused`);
   if (draftCount > 0) summaryParts.push(`${draftCount} draft`);
   if (interruptedCount > 0) {
     summaryParts.push(`${interruptedCount} interrupted`);
+  }
+  if (totalSampleCount > 0) {
+    summaryParts.push(
+      `${totalSampleCount} GPS ${totalSampleCount === 1 ? 'pt' : 'pts'}`,
+    );
   }
 
   return (
@@ -115,14 +132,17 @@ export function SessionBottomSheet({
                 No local sessions yet
               </p>
               <p className="text-[11.5px] leading-snug text-[var(--clipmax-fg-muted)]">
-                Create a session to store it on this device. Records are never
-                deleted automatically.
+                Create a session to record GPS positions locally on this device.
+                Records are never deleted automatically.
               </p>
             </div>
           ) : (
             <SessionHistory
               groups={groups}
               nowMs={nowMs}
+              recordingStatusBySession={recordingStatusBySession}
+              sampleCountBySession={sampleCountBySession}
+              distanceBySession={distanceBySession}
               onSelectSession={onSelectSession}
             />
           )}

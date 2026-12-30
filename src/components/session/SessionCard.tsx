@@ -1,7 +1,11 @@
 import {
+  formatDistanceMeters,
+  getRecordingStatusLabel,
+  type SessionRecordingStatus,
+} from '../../services/gpsRecording';
+import {
   computeSessionDurationMs,
   formatSessionDurationCompact,
-  getSessionStatusLabel,
   type SessionRecord,
 } from '../../services/sessionLifecycle';
 import {
@@ -12,12 +16,30 @@ import {
 export interface SessionCardProps {
   session: SessionRecord;
   nowMs: number;
+  recordingStatus?: SessionRecordingStatus;
+  sampleCount?: number;
+  distanceMeters?: number;
   onSelectSession: (sessionId: string) => void;
 }
 
-function getActionLabel(session: SessionRecord): SessionActionLabel {
+function getActionLabel(
+  session: SessionRecord,
+  recordingStatus?: SessionRecordingStatus,
+): SessionActionLabel {
   if (session.status === 'active' && session.interrupted) {
     return 'Review';
+  }
+  if (recordingStatus === 'permission-required') {
+    return 'Permission';
+  }
+  if (recordingStatus === 'gps-unavailable') {
+    return 'GPS off';
+  }
+  if (recordingStatus === 'interrupted') {
+    return 'Review';
+  }
+  if (session.status === 'active' && recordingStatus === 'recording') {
+    return 'Recording';
   }
   switch (session.status) {
     case 'draft':
@@ -34,17 +56,26 @@ function getActionLabel(session: SessionRecord): SessionActionLabel {
 export function SessionCard({
   session,
   nowMs,
+  recordingStatus,
+  sampleCount = 0,
+  distanceMeters = 0,
   onSelectSession,
 }: SessionCardProps) {
   const isRenamed = session.title !== session.defaultTitle;
   const displayLabel = isRenamed ? session.title : session.code;
-  const actionLabel = getActionLabel(session);
-  const statusLabel = getSessionStatusLabel(session.status, session.interrupted);
+  const actionLabel = getActionLabel(session, recordingStatus);
+  const statusText = recordingStatus
+    ? getRecordingStatusLabel(recordingStatus)
+    : session.status;
   const durationMs = computeSessionDurationMs(session, nowMs);
   const metaLabel =
-    session.status === 'draft'
-      ? 'Not started'
-      : formatSessionDurationCompact(durationMs);
+    sampleCount > 0 && distanceMeters > 0
+      ? `${sampleCount} pts · ${formatDistanceMeters(distanceMeters)}`
+      : sampleCount > 0
+        ? `${sampleCount} ${sampleCount === 1 ? 'pt' : 'pts'}`
+        : session.status === 'draft'
+          ? 'Not started'
+          : formatSessionDurationCompact(durationMs);
 
   return (
     <article className="squircle-card flex min-w-0 flex-col items-center justify-between gap-1.5 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 py-2.5 text-center text-[var(--clipmax-fg-primary)]">
@@ -64,7 +95,7 @@ export function SessionCard({
 
       <SessionActionButton
         label={actionLabel}
-        ariaLabel={`View ${session.title} (${statusLabel})`}
+        ariaLabel={`View ${session.title} (${statusText})`}
         onPress={() => onSelectSession(session.id)}
       />
     </article>

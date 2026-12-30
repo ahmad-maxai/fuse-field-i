@@ -10,6 +10,7 @@ import {
 } from './data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
 import { useSessions } from './hooks/useSessions';
+import { useSessionRecording } from './hooks/useSessionRecording';
 import type { AttributionEntry } from './services/mapProvider';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
@@ -27,6 +28,7 @@ import {
   MapCanvas,
   MapTopControls,
   type MapRecenterRequest,
+  type MapRouteFocusRequest,
 } from './components/map';
 import { useDeviceLocation } from './hooks/useDeviceLocation';
 import {
@@ -146,12 +148,41 @@ export default function App() {
     dismissStorageError: handleDismissSessionsError,
     retryLoad: handleRetrySessionsLoad,
     createSession: createLocalSession,
-    startSession: handleStartSession,
-    pauseSession: handlePauseSession,
-    resumeSession: handleResumeSession,
-    completeSession: handleCompleteSession,
+    startSession: handleStartSessionRecord,
+    pauseSession: handlePauseSessionRecord,
+    resumeSession: handleResumeSessionRecord,
+    completeSession: handleCompleteSessionRecord,
     renameSession: handleRenameSession,
+    updateSessionRecordingMeta,
   } = useSessions();
+  const {
+    telemetryBySession,
+    recordingStatusBySession,
+    recordingErrorBySession,
+    routesGeoJson,
+    backgroundSupported,
+    backgroundPermission,
+    serviceError: recordingServiceError,
+    totalSampleCount: totalGpsSampleCount,
+    recordingCount: recordingSessionCount,
+    startRecordingForSession,
+    stopRecordingForSession,
+    requestPermissionAndRetry,
+    openDeviceAppSettings,
+    getRouteBoundsForSession,
+  } = useSessionRecording({
+    sessions,
+    sessionsLoaded,
+    onSessionDataUpdated: updateSessionRecordingMeta,
+  });
+
+  const sampleCountBySession: Record<string, number> = {};
+  const distanceBySession: Record<string, number> = {};
+  for (const [id, summary] of Object.entries(telemetryBySession)) {
+    sampleCountBySession[id] = summary.sampleCount;
+    distanceBySession[id] = summary.distanceMeters;
+  }
+
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
@@ -169,6 +200,9 @@ export default function App() {
   const [recenterRequest, setRecenterRequest] =
     useState<MapRecenterRequest | null>(null);
   const recenterSeqRef = useRef(0);
+  const [routeFocusRequest, setRouteFocusRequest] =
+    useState<MapRouteFocusRequest | null>(null);
+  const routeFocusSeqRef = useRef(0);
 
   const handleRecenterOnDevice = useCallback(async () => {
     const freshFix = await locateDeviceNow();
@@ -189,6 +223,24 @@ export default function App() {
     setActiveDestination('analytics');
   }, []);
 
+  const handleViewRouteOnMap = useCallback(
+    (sessionId: string) => {
+      const bounds = getRouteBoundsForSession(sessionId);
+      setSelectedSessionId(null);
+      setAnalyticsPreviewTarget(null);
+      setActiveDestination('map');
+      if (bounds) {
+        routeFocusSeqRef.current += 1;
+        setRouteFocusRequest({
+          id: routeFocusSeqRef.current,
+          sessionId,
+          bounds,
+        });
+      }
+    },
+    [getRouteBoundsForSession],
+  );
+
   const handleOpenNewSession = useCallback(() => {
     setIsNewSessionModalOpen(true);
   }, []);
@@ -204,9 +256,65 @@ export default function App() {
       if (created) {
         setIsNewSessionModalOpen(false);
         setSelectedSessionId(created.id);
+        if (created.status === 'active') {
+          void startRecordingForSession(
+            created.id,
+            created.recordingSegmentIndex,
+          );
+        }
       }
     },
-    [createLocalSession],
+    [createLocalSession, startRecordingForSession],
+  );
+
+  const handleStartSession = useCallback(
+    async (sessionId: string) => {
+      const current = sessions.find((item) => item.id === sessionId);
+      if (!current) return;
+      const ok = await handleStartSessionRecord(sessionId);
+      if (ok) {
+        await startRecordingForSession(sessionId, current.recordingSegmentIndex);
+      }
+    },
+    [handleStartSessionRecord, sessions, startRecordingForSession],
+  );
+
+  const handlePauseSession = useCallback(
+    async (sessionId: string) => {
+      await stopRecordingForSession(sessionId, 'paused');
+      await handlePauseSessionRecord(sessionId);
+    },
+    [handlePauseSessionRecord, stopRecordingForSession],
+  );
+
+  const handleResumeSession = useCallback(
+    async (sessionId: string) => {
+      const current = sessions.find((item) => item.id === sessionId);
+      if (!current) return;
+      const nextSegment = current.recordingSegmentIndex + 1;
+      const ok = await handleResumeSessionRecord(sessionId);
+      if (ok) {
+        await startRecordingForSession(sessionId, nextSegment);
+      }
+    },
+    [handleResumeSessionRecord, sessions, startRecordingForSession],
+  );
+
+  const handleCompleteSession = useCallback(
+    async (sessionId: string) => {
+      await stopRecordingForSession(sessionId, 'completed');
+      await handleCompleteSessionRecord(sessionId);
+    },
+    [handleCompleteSessionRecord, stopRecordingForSession],
+  );
+
+  const handleRetryRecordingPermission = useCallback(
+    async (sessionId: string) => {
+      const current = sessions.find((item) => item.id === sessionId);
+      if (!current) return;
+      await requestPermissionAndRetry(sessionId, current.recordingSegmentIndex);
+    },
+    [requestPermissionAndRetry, sessions],
   );
 
   const selectedSession = selectedSessionId
@@ -285,6 +393,8 @@ export default function App() {
           onAttributionChange={setAttributionItems}
           deviceLocation={deviceLocation}
           recenterRequest={recenterRequest}
+          routesGeoJson={routesGeoJson}
+          routeFocusRequest={routeFocusRequest}
         />
 
         {!controlsHidden ? (
@@ -339,12 +449,17 @@ export default function App() {
               attributionItems={attributionItems}
               sessions={sessions}
               sessionsLoaded={sessionsLoaded}
-              sessionsError={sessionsError}
+              sessionsError={sessionsError ?? recordingServiceError}
               sessionsNowMs={sessionsNowMs}
               activeSessionCount={activeSessionCount}
+              recordingSessionCount={recordingSessionCount}
               pausedSessionCount={pausedSessionCount}
               draftSessionCount={draftSessionCount}
               interruptedSessionCount={interruptedSessionCount}
+              totalGpsSampleCount={totalGpsSampleCount}
+              recordingStatusBySession={recordingStatusBySession}
+              sampleCountBySession={sampleCountBySession}
+              distanceBySession={distanceBySession}
               onSelectSession={setSelectedSessionId}
               onOpenNewSession={handleOpenNewSession}
               onRetrySessionsLoad={() => {
@@ -375,6 +490,15 @@ export default function App() {
               key={selectedSession.id}
               session={selectedSession}
               nowMs={sessionsNowMs}
+              recordingStatus={
+                recordingStatusBySession[selectedSession.id] ?? 'idle'
+              }
+              recordingError={
+                recordingErrorBySession[selectedSession.id] ?? null
+              }
+              telemetry={telemetryBySession[selectedSession.id] ?? null}
+              backgroundSupported={backgroundSupported}
+              backgroundPermission={backgroundPermission}
               onClose={() => setSelectedSessionId(null)}
               onRenameSession={handleRenameSession}
               onStartSession={(sessionId) => {
@@ -389,6 +513,13 @@ export default function App() {
               onCompleteSession={(sessionId) => {
                 void handleCompleteSession(sessionId);
               }}
+              onRetryRecordingPermission={(sessionId) => {
+                void handleRetryRecordingPermission(sessionId);
+              }}
+              onOpenAppSettings={() => {
+                void openDeviceAppSettings();
+              }}
+              onViewRouteOnMap={handleViewRouteOnMap}
               onViewAnalytics={handleViewAnalytics}
             />
           ) : null}

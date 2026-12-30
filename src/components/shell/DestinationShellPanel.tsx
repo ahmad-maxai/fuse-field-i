@@ -6,6 +6,7 @@ import type {
   MapViewMode,
 } from '../../data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
+import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import type { SessionRecord } from '../../services/sessionLifecycle';
 import type { DeviceLocationFix } from '../../services/locationService';
 import type { AttributionEntry } from '../../services/mapProvider';
@@ -42,9 +43,14 @@ export interface DestinationShellPanelProps {
   sessionsError: string | null;
   sessionsNowMs: number;
   activeSessionCount: number;
+  recordingSessionCount: number;
   pausedSessionCount: number;
   draftSessionCount: number;
   interruptedSessionCount: number;
+  totalGpsSampleCount: number;
+  recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
+  sampleCountBySession: Readonly<Record<string, number>>;
+  distanceBySession: Readonly<Record<string, number>>;
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
   onRetrySessionsLoad?: () => void;
@@ -77,9 +83,14 @@ export function DestinationShellPanel({
   sessionsError,
   sessionsNowMs,
   activeSessionCount,
+  recordingSessionCount,
   pausedSessionCount,
   draftSessionCount,
   interruptedSessionCount,
+  totalGpsSampleCount,
+  recordingStatusBySession,
+  sampleCountBySession,
+  distanceBySession,
   onSelectSession,
   onOpenNewSession,
   onRetrySessionsLoad,
@@ -204,9 +215,14 @@ export function DestinationShellPanel({
                     storageError={sessionsError}
                     nowMs={sessionsNowMs}
                     activeCount={activeSessionCount}
+                    recordingCount={recordingSessionCount}
                     pausedCount={pausedSessionCount}
                     draftCount={draftSessionCount}
                     interruptedCount={interruptedSessionCount}
+                    totalSampleCount={totalGpsSampleCount}
+                    recordingStatusBySession={recordingStatusBySession}
+                    sampleCountBySession={sampleCountBySession}
+                    distanceBySession={distanceBySession}
                     onSelectSession={onSelectSession}
                     onOpenNewSession={onOpenNewSession}
                     onRetryLoad={onRetrySessionsLoad}

@@ -1,4 +1,8 @@
 import {
+  normalizeStoredGpsSample,
+  type GpsSample,
+} from './gpsRecording';
+import {
   canDeleteSession,
   normalizeStoredSessionRecord,
   SESSION_SCHEMA_VERSION,
@@ -9,6 +13,7 @@ export const SESSION_DB_NAME = 'fieldi-sessions-db';
 export const SESSION_DB_VERSION = SESSION_SCHEMA_VERSION;
 
 const SESSIONS_STORE = 'sessions';
+const GPS_SAMPLES_STORE = 'gpsSamples';
 const META_STORE = 'meta';
 const SCHEMA_META_KEY = 'schema';
 
@@ -68,6 +73,18 @@ function runSchemaMigrations(
     sessionsStore.createIndex('syncStatus', 'syncStatus', { unique: false });
 
     db.createObjectStore(META_STORE, { keyPath: 'key' });
+  }
+
+  if (oldVersion < 2 && !db.objectStoreNames.contains(GPS_SAMPLES_STORE)) {
+    const samplesStore = db.createObjectStore(GPS_SAMPLES_STORE, {
+      keyPath: 'id',
+    });
+    samplesStore.createIndex('bySession', 'sessionId', { unique: false });
+    samplesStore.createIndex(
+      'bySessionTimestamp',
+      ['sessionId', 'timestamp'],
+      { unique: false },
+    );
   }
 
   // Record current schema version atomically within the upgrade transaction.
@@ -299,8 +316,9 @@ export async function deleteSessionIfSynchronized(
   const db = await openSessionDatabase();
 
   return new Promise<boolean>((resolve, reject) => {
-    const tx = db.transaction(SESSIONS_STORE, 'readwrite');
+    const tx = db.transaction([SESSIONS_STORE, GPS_SAMPLES_STORE], 'readwrite');
     const store = tx.objectStore(SESSIONS_STORE);
+    const samplesStore = tx.objectStore(GPS_SAMPLES_STORE);
     const getRequest = store.get(sessionId);
     let refusedError: SessionStorageError | null = null;
     let deleted = false;
@@ -323,6 +341,15 @@ export async function deleteSessionIfSynchronized(
       const deleteRequest = store.delete(sessionId);
       deleteRequest.onsuccess = () => {
         deleted = true;
+      };
+
+      const index = samplesStore.index('bySession');
+      const keyRequest = index.getAllKeys(sessionId);
+      keyRequest.onsuccess = () => {
+        const keys = Array.isArray(keyRequest.result) ? keyRequest.result : [];
+        for (const key of keys) {
+          samplesStore.delete(key);
+        }
       };
     };
 
@@ -382,6 +409,116 @@ export async function getSessionStorageMeta(): Promise<SessionStorageMeta | null
         new SessionStorageError(
           'read-failed',
           'Failed to read session storage schema metadata.',
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+/**
+ * Atomically persists genuine GPS samples using deterministic IDs so repeated
+ * writes or recovery buffer drains never create duplicate points.
+ */
+export async function saveGpsSamples(
+  samples: readonly GpsSample[],
+): Promise<number> {
+  if (samples.length === 0) return 0;
+
+  const db = await openSessionDatabase();
+
+  return new Promise<number>((resolve, reject) => {
+    const tx = db.transaction(GPS_SAMPLES_STORE, 'readwrite');
+    const store = tx.objectStore(GPS_SAMPLES_STORE);
+
+    for (const sample of samples) {
+      store.put(sample);
+    }
+
+    tx.oncomplete = () => resolve(samples.length);
+    tx.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Failed to persist recorded GPS samples locally.',
+          tx.error,
+        ),
+      );
+    };
+    tx.onabort = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Storage transaction aborted while saving GPS samples.',
+          tx.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadGpsSamplesForSession(
+  sessionId: string,
+): Promise<GpsSample[]> {
+  const db = await openSessionDatabase();
+
+  return new Promise<GpsSample[]>((resolve, reject) => {
+    const tx = db.transaction(GPS_SAMPLES_STORE, 'readonly');
+    const store = tx.objectStore(GPS_SAMPLES_STORE);
+    const index = store.index('bySession');
+    const request = index.getAll(sessionId);
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: GpsSample[] = [];
+      for (const item of rawItems) {
+        const normalized = normalizeStoredGpsSample(item);
+        if (normalized) {
+          records.push(normalized);
+        }
+      }
+      records.sort((a, b) => a.timestamp - b.timestamp);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          `Failed to read GPS samples for session "${sessionId}".`,
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadAllGpsSamples(): Promise<GpsSample[]> {
+  const db = await openSessionDatabase();
+
+  return new Promise<GpsSample[]>((resolve, reject) => {
+    const tx = db.transaction(GPS_SAMPLES_STORE, 'readonly');
+    const store = tx.objectStore(GPS_SAMPLES_STORE);
+    const request = store.getAll();
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: GpsSample[] = [];
+      for (const item of rawItems) {
+        const normalized = normalizeStoredGpsSample(item);
+        if (normalized) {
+          records.push(normalized);
+        }
+      }
+      records.sort((a, b) => a.timestamp - b.timestamp);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          'Failed to read recorded GPS routes from local storage.',
           request.error,
         ),
       );

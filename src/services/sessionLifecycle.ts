@@ -1,4 +1,4 @@
-export const SESSION_SCHEMA_VERSION = 1;
+export const SESSION_SCHEMA_VERSION = 2;
 
 export type SessionStatus = 'draft' | 'active' | 'paused' | 'completed';
 
@@ -33,6 +33,10 @@ export interface SessionRecord {
   lastActiveAt: number | null;
   accumulatedActiveMs: number;
   interrupted: boolean;
+  /** Increments on each resume / recovery so route rendering breaks lines across pauses and interruptions */
+  recordingSegmentIndex: number;
+  lastRecordedAt: number | null;
+  recordedDistanceMeters: number;
   endTimeLabel?: string;
   targetLabel?: string;
   linkedData: SessionLinkedDataSummary;
@@ -108,6 +112,9 @@ export function createSessionRecord(
     lastActiveAt: isStartingNow ? now : null,
     accumulatedActiveMs: 0,
     interrupted: false,
+    recordingSegmentIndex: 0,
+    lastRecordedAt: null,
+    recordedDistanceMeters: 0,
     endTimeLabel: options.endTimeLabel || undefined,
     targetLabel: options.targetLabel || undefined,
     linkedData: createEmptyLinkedData(),
@@ -171,6 +178,7 @@ export function resumeSessionRecord(
       lastActiveAt: now,
       updatedAt: now,
       interrupted: false,
+      recordingSegmentIndex: session.recordingSegmentIndex + 1,
     };
   }
 
@@ -181,6 +189,7 @@ export function resumeSessionRecord(
       lastActiveAt: now,
       updatedAt: now,
       interrupted: false,
+      recordingSegmentIndex: session.recordingSegmentIndex + 1,
     };
   }
 
@@ -624,6 +633,21 @@ export function normalizeStoredSessionRecord(raw: unknown): SessionRecord | null
         ? Math.max(0, candidate.accumulatedActiveMs)
         : 0,
     interrupted: Boolean(candidate.interrupted),
+    recordingSegmentIndex:
+      typeof candidate.recordingSegmentIndex === 'number' &&
+      Number.isFinite(candidate.recordingSegmentIndex)
+        ? Math.max(0, Math.trunc(candidate.recordingSegmentIndex))
+        : 0,
+    lastRecordedAt:
+      typeof candidate.lastRecordedAt === 'number' &&
+      Number.isFinite(candidate.lastRecordedAt)
+        ? candidate.lastRecordedAt
+        : null,
+    recordedDistanceMeters:
+      typeof candidate.recordedDistanceMeters === 'number' &&
+      Number.isFinite(candidate.recordedDistanceMeters)
+        ? Math.max(0, candidate.recordedDistanceMeters)
+        : 0,
     endTimeLabel:
       typeof candidate.endTimeLabel === 'string' && candidate.endTimeLabel.trim()
         ? candidate.endTimeLabel.trim()

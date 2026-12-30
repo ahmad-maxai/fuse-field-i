@@ -43,6 +43,14 @@ export interface UseSessionsResult {
   resumeSession: (sessionId: string) => Promise<boolean>;
   completeSession: (sessionId: string) => Promise<boolean>;
   renameSession: (sessionId: string, nextTitle: string) => Promise<boolean>;
+  updateSessionRecordingMeta: (
+    sessionId: string,
+    patch: {
+      gpsSampleCount: number;
+      lastRecordedAt: number | null;
+      recordedDistanceMeters: number;
+    },
+  ) => void;
 }
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -290,6 +298,49 @@ export function useSessions(): UseSessionsResult {
     [persistTransition],
   );
 
+  const updateSessionRecordingMeta = useCallback(
+    (
+      sessionId: string,
+      patch: {
+        gpsSampleCount: number;
+        lastRecordedAt: number | null;
+        recordedDistanceMeters: number;
+      },
+    ) => {
+      const current = sessionsRef.current.find((item) => item.id === sessionId);
+      if (!current) return;
+      if (
+        current.linkedData.gpsSampleCount === patch.gpsSampleCount &&
+        current.lastRecordedAt === patch.lastRecordedAt &&
+        Math.abs(current.recordedDistanceMeters - patch.recordedDistanceMeters) < 0.01
+      ) {
+        return;
+      }
+
+      const updated: SessionRecord = {
+        ...current,
+        lastRecordedAt: patch.lastRecordedAt,
+        recordedDistanceMeters: patch.recordedDistanceMeters,
+        updatedAt: Date.now(),
+        linkedData: {
+          ...current.linkedData,
+          gpsSampleCount: patch.gpsSampleCount,
+          latestFixAt: patch.lastRecordedAt,
+        },
+      };
+
+      const nextList = sessionsRef.current.map((item) =>
+        item.id === sessionId ? updated : item,
+      );
+      sessionsRef.current = nextList;
+      setSessions(nextList);
+      void saveSession(updated).catch(() => {
+        // Sample rows remain durably persisted in gpsSamples store
+      });
+    },
+    [],
+  );
+
   const nextSessionIdentity = useMemo(
     () => getNextSessionIdentity(sessions),
     [sessions],
@@ -313,5 +364,6 @@ export function useSessions(): UseSessionsResult {
     resumeSession,
     completeSession,
     renameSession,
+    updateSessionRecordingMeta,
   };
 }

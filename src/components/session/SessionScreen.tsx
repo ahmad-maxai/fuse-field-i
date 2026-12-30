@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import {
   groupSessionsByDate,
   type SessionRecord,
@@ -11,9 +12,14 @@ export interface SessionScreenProps {
   storageError: string | null;
   nowMs: number;
   activeCount: number;
+  recordingCount: number;
   pausedCount: number;
   draftCount: number;
   interruptedCount: number;
+  totalSampleCount: number;
+  recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
+  sampleCountBySession: Readonly<Record<string, number>>;
+  distanceBySession: Readonly<Record<string, number>>;
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
   onRetryLoad?: () => void;
@@ -26,9 +32,14 @@ export function SessionScreen({
   storageError,
   nowMs,
   activeCount,
+  recordingCount,
   pausedCount,
   draftCount,
   interruptedCount,
+  totalSampleCount,
+  recordingStatusBySession,
+  sampleCountBySession,
+  distanceBySession,
   onSelectSession,
   onOpenNewSession,
   onRetryLoad,
@@ -44,12 +55,17 @@ export function SessionScreen({
       groups={groups}
       totalCount={sessions.length}
       activeCount={activeCount}
+      recordingCount={recordingCount}
       pausedCount={pausedCount}
       draftCount={draftCount}
       interruptedCount={interruptedCount}
+      totalSampleCount={totalSampleCount}
       isLoaded={isLoaded}
       storageError={storageError}
       nowMs={nowMs}
+      recordingStatusBySession={recordingStatusBySession}
+      sampleCountBySession={sampleCountBySession}
+      distanceBySession={distanceBySession}
       onSelectSession={onSelectSession}
       onOpenNewSession={onOpenNewSession}
       onRetryLoad={onRetryLoad}

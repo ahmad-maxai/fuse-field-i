@@ -4,18 +4,27 @@ import {
   AlertCircle,
   Check,
   HardDrive,
+  LocateFixed,
+  MapPin,
   Pause,
   Pencil,
   Play,
+  Settings,
   Square,
   X,
 } from 'lucide-react';
+import {
+  formatDistanceMeters,
+  getRecordingStatusLabel,
+  type SessionRecordingStatus,
+} from '../../services/gpsRecording';
+import type { NativePermissionValue } from '../../services/nativeRecordingBridge';
+import type { SessionTelemetrySummary } from '../../hooks/useSessionRecording';
 import {
   computeSessionDurationMs,
   formatSessionDateTimeLabel,
   formatSessionDuration,
   formatSessionTimeOnly,
-  getSessionStatusLabel,
   type SessionRecord,
 } from '../../services/sessionLifecycle';
 import { FloatingScrollViewport } from '../ui';
@@ -23,6 +32,11 @@ import { FloatingScrollViewport } from '../ui';
 export interface SessionDetailOverlayProps {
   session: SessionRecord;
   nowMs: number;
+  recordingStatus: SessionRecordingStatus;
+  recordingError: string | null;
+  telemetry: SessionTelemetrySummary | null;
+  backgroundSupported: boolean;
+  backgroundPermission: NativePermissionValue;
   onClose: () => void;
   onRenameSession: (
     sessionId: string,
@@ -32,18 +46,29 @@ export interface SessionDetailOverlayProps {
   onPauseSession: (sessionId: string) => void;
   onResumeSession: (sessionId: string) => void;
   onCompleteSession: (sessionId: string) => void;
+  onRetryRecordingPermission: (sessionId: string) => void;
+  onOpenAppSettings: () => void;
+  onViewRouteOnMap: (sessionId: string) => void;
   onViewAnalytics: () => void;
 }
 
 export function SessionDetailOverlay({
   session,
   nowMs,
+  recordingStatus,
+  recordingError,
+  telemetry,
+  backgroundSupported,
+  backgroundPermission,
   onClose,
   onRenameSession,
   onStartSession,
   onPauseSession,
   onResumeSession,
   onCompleteSession,
+  onRetryRecordingPermission,
+  onOpenAppSettings,
+  onViewRouteOnMap,
   onViewAnalytics,
 }: SessionDetailOverlayProps) {
   const shouldReduceMotion = useReducedMotion();
@@ -113,7 +138,11 @@ export function SessionDetailOverlay({
     }
   }
 
-  const statusLabel = getSessionStatusLabel(session.status, session.interrupted);
+  const effectiveRecordingStatus: SessionRecordingStatus =
+    session.status === 'active' && session.interrupted
+      ? 'interrupted'
+      : recordingStatus;
+  const statusLabel = getRecordingStatusLabel(effectiveRecordingStatus);
   const durationMs = computeSessionDurationMs(session, nowMs);
   const showSeconds =
     session.status === 'active' ||
@@ -125,11 +154,15 @@ export function SessionDetailOverlay({
   const dateTimeLabel = formatSessionDateTimeLabel(
     session.startedAt ?? session.createdAt,
   );
-  const linkedTotal =
-    session.linkedData.gpsSampleCount +
-    session.linkedData.routeIds.length +
-    session.linkedData.observationIds.length +
-    session.linkedData.networkSampleCount;
+  const sampleCount =
+    telemetry?.sampleCount ?? session.linkedData.gpsSampleCount;
+  const distanceMeters =
+    telemetry?.distanceMeters ?? session.recordedDistanceMeters;
+  const latestSample = telemetry?.latestSample ?? null;
+  const needsBackgroundSetting =
+    backgroundSupported &&
+    backgroundPermission === 'denied' &&
+    session.status === 'active';
 
   return (
     <div
@@ -242,7 +275,7 @@ export function SessionDetailOverlay({
             </div>
           )}
 
-          {/* 2. Date/time & explicit lifecycle state */}
+          {/* 2. Date/time & explicit recording state */}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono-tabular text-[13px] font-medium tracking-[0.02em] text-[var(--clipmax-fg-muted)]">
               {dateTimeLabel}
@@ -252,8 +285,8 @@ export function SessionDetailOverlay({
             </span>
           </div>
 
-          {/* Interrupted session recovery note */}
-          {session.status === 'active' && session.interrupted ? (
+          {/* Interrupted / permission / GPS unavailable notice */}
+          {effectiveRecordingStatus === 'interrupted' ? (
             <div
               role="status"
               className="squircle-card mt-3 flex items-start gap-2 border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-surface-primary)] px-3 py-2.5"
@@ -264,13 +297,73 @@ export function SessionDetailOverlay({
                 aria-hidden="true"
               />
               <p className="text-[12px] leading-snug text-[var(--clipmax-fg-primary)]">
-                This session remained active across an app restart. All recorded
-                timestamps are preserved — resume, pause, or end it when ready.
+                {recordingError ??
+                  'Recording was interrupted across an app restart or system stop. Recorded GPS samples are preserved — resume, pause, or end when ready.'}
               </p>
+            </div>
+          ) : effectiveRecordingStatus === 'permission-required' ||
+            effectiveRecordingStatus === 'gps-unavailable' ? (
+            <div
+              role="alert"
+              className="squircle-card mt-3 flex flex-col gap-2 border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-surface-primary)] px-3 py-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <LocateFixed
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+                <p className="text-[12px] leading-snug text-[var(--clipmax-fg-primary)]">
+                  {recordingError ??
+                    (effectiveRecordingStatus === 'permission-required'
+                      ? 'Location permission is required to record genuine GPS samples.'
+                      : 'GPS/location services are currently unavailable.')}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onRetryRecordingPermission(session.id)}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-bg-main)] px-3 py-1 text-[11.5px] font-medium text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]"
+                >
+                  <span>
+                    {effectiveRecordingStatus === 'permission-required'
+                      ? 'Allow Location'
+                      : 'Retry GPS'}
+                  </span>
+                </button>
+                {backgroundSupported ? (
+                  <button
+                    type="button"
+                    onClick={onOpenAppSettings}
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-transparent px-3 py-1 text-[11.5px] font-medium text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-bg-main)] hover:text-[var(--clipmax-fg-primary)]"
+                  >
+                    <Settings className="h-3 w-3" strokeWidth={2} />
+                    <span>App Settings</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
-          {/* 3. Real timestamp-derived duration & lifecycle metadata */}
+          {/* Honest background permission note on Android */}
+          {needsBackgroundSetting ? (
+            <div className="squircle-card mt-2.5 flex items-center justify-between gap-2 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-3 py-2">
+              <p className="text-[11.5px] leading-snug text-[var(--clipmax-fg-muted)]">
+                Allow location &ldquo;all the time&rdquo; in Settings for
+                locked-screen recording.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenAppSettings}
+                className="shrink-0 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-bg-main)] px-2.5 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]"
+              >
+                Settings
+              </button>
+            </div>
+          ) : null}
+
+          {/* 3. Real timestamp-derived duration & GPS telemetry (only real values) */}
           <div className="mt-3.5 flex flex-col gap-1.5">
             <p className="text-[15px] leading-snug">
               <span className="text-[var(--clipmax-fg-muted)]">Duration: </span>
@@ -278,6 +371,66 @@ export function SessionDetailOverlay({
                 {durationText}
               </span>
             </p>
+            <p className="text-[13px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">
+                GPS samples:{' '}
+              </span>
+              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                {sampleCount}
+              </span>
+            </p>
+            {sampleCount > 0 ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">
+                  Distance:{' '}
+                </span>
+                <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                  {formatDistanceMeters(distanceMeters)}
+                </span>
+              </p>
+            ) : null}
+            {latestSample ? (
+              <>
+                {latestSample.accuracyMeters !== null ? (
+                  <p className="text-[13px] leading-snug">
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Accuracy:{' '}
+                    </span>
+                    <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                      ±{Math.round(latestSample.accuracyMeters)} m
+                    </span>
+                  </p>
+                ) : null}
+                {latestSample.altitudeMeters !== null ? (
+                  <p className="text-[13px] leading-snug">
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Altitude:{' '}
+                    </span>
+                    <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                      {Math.round(latestSample.altitudeMeters)} m
+                    </span>
+                  </p>
+                ) : null}
+                {latestSample.speedMps !== null ? (
+                  <p className="text-[13px] leading-snug">
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Speed:{' '}
+                    </span>
+                    <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                      {latestSample.speedMps.toFixed(1)} m/s
+                    </span>
+                  </p>
+                ) : null}
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Last fix:{' '}
+                  </span>
+                  <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatSessionTimeOnly(latestSample.timestamp)}
+                  </span>
+                </p>
+              </>
+            ) : null}
             <p className="text-[13px] leading-snug">
               <span className="text-[var(--clipmax-fg-muted)]">Created: </span>
               <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
@@ -330,16 +483,9 @@ export function SessionDetailOverlay({
                 </span>
               </p>
             ) : null}
-            {linkedTotal > 0 ? (
-              <p className="text-[12.5px] leading-snug text-[var(--clipmax-fg-muted)]">
-                Linked data: {session.linkedData.gpsSampleCount} GPS ·{' '}
-                {session.linkedData.routeIds.length} routes ·{' '}
-                {session.linkedData.observationIds.length} observations
-              </p>
-            ) : null}
           </div>
 
-          {/* 4. Honest local persistence & synchronization status */}
+          {/* 4. Honest local persistence & recording mode */}
           <div className="mt-4 flex items-start gap-2.5 border-t border-[var(--clipmax-border-subtle)] pt-4">
             <HardDrive
               className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-muted)]"
@@ -351,14 +497,29 @@ export function SessionDetailOverlay({
                 Stored locally · Not synced
               </p>
               <p className="mt-0.5 text-[12px] leading-snug text-[var(--clipmax-fg-muted)]">
-                Saved on this device. Cloud sync is not enabled yet, and this
-                record will not be deleted automatically.
+                {backgroundSupported
+                  ? 'Uses Android foreground location service for continuous recording. Unsynchronized records are never deleted automatically.'
+                  : 'Browser preview records in foreground only. Locked-screen recording requires the native Android app.'}
               </p>
             </div>
           </div>
 
-          {/* 5. Lifecycle actions */}
-          <div className="mt-6 flex flex-col items-center gap-2.5">
+          {/* 5. View on Map when genuine GPS route samples exist */}
+          {sampleCount > 0 ? (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => onViewRouteOnMap(session.id)}
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2 text-[13.5px] font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+              >
+                <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                <span>View Route on Map</span>
+              </button>
+            </div>
+          ) : null}
+
+          {/* 6. Lifecycle actions */}
+          <div className="mt-4 flex flex-col items-center gap-2.5">
             {session.status === 'draft' ? (
               <div className="flex w-full items-center justify-center gap-2.5">
                 <button
@@ -388,7 +549,7 @@ export function SessionDetailOverlay({
                   className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-5 py-2.5 text-[14px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
                 >
                   <Play className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-                  <span>Resume Session</span>
+                  <span>Resume Recording</span>
                 </button>
                 <div className="flex w-full items-center justify-center gap-2.5">
                   <button
@@ -466,7 +627,7 @@ export function SessionDetailOverlay({
         </FloatingScrollViewport>
       </motion.div>
 
-      {/* 6. Detached 60dp strictly circular close button centered below card */}
+      {/* Detached 60dp strictly circular close button centered below card */}
       <motion.button
         type="button"
         aria-label="Close session details"

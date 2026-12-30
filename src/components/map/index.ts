@@ -23,6 +23,7 @@ export {
   MapCanvas,
   type MapCanvasProps,
   type MapRecenterRequest,
+  type MapRouteFocusRequest,
 } from './MapCanvas';
 export {
   MapControlSheet,

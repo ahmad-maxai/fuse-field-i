@@ -1,3 +1,4 @@
+import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import type { SessionDateGroupData } from '../../services/sessionLifecycle';
 import { Divider } from '../ui';
 import { SessionCard } from './SessionCard';
@@ -5,12 +6,18 @@ import { SessionCard } from './SessionCard';
 export interface SessionDateGroupProps {
   group: SessionDateGroupData;
   nowMs: number;
+  recordingStatusBySession: Readonly<Record<string, SessionRecordingStatus>>;
+  sampleCountBySession: Readonly<Record<string, number>>;
+  distanceBySession: Readonly<Record<string, number>>;
   onSelectSession: (sessionId: string) => void;
 }
 
 export function SessionDateGroup({
   group,
   nowMs,
+  recordingStatusBySession,
+  sampleCountBySession,
+  distanceBySession,
   onSelectSession,
 }: SessionDateGroupProps) {
   return (
@@ -35,6 +42,14 @@ export function SessionDateGroup({
               key={session.id}
               session={session}
               nowMs={nowMs}
+              recordingStatus={recordingStatusBySession[session.id]}
+              sampleCount={
+                sampleCountBySession[session.id] ??
+                session.linkedData.gpsSampleCount
+              }
+              distanceMeters={
+                distanceBySession[session.id] ?? session.recordedDistanceMeters
+              }
               onSelectSession={onSelectSession}
             />
           ))}

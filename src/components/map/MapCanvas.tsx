@@ -8,6 +8,10 @@ import {
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import type { DeviceLocationFix } from '../../services/locationService';
+import type {
+  RouteBounds,
+  SessionRouteGeoJson,
+} from '../../services/gpsRecording';
 
 setWorkerUrl(maplibreWorkerUrl);
 import type {
@@ -36,6 +40,12 @@ export interface MapRecenterRequest {
   longitude: number;
 }
 
+export interface MapRouteFocusRequest {
+  id: number;
+  sessionId: string;
+  bounds: RouteBounds;
+}
+
 export interface MapCanvasProps {
   selectedStyle: MapStyleId;
   viewMode: MapViewMode;
@@ -48,7 +58,21 @@ export interface MapCanvasProps {
   onAttributionChange: (items: readonly AttributionEntry[]) => void;
   deviceLocation?: DeviceLocationFix | null;
   recenterRequest?: MapRecenterRequest | null;
+  routesGeoJson?: SessionRouteGeoJson | null;
+  routeFocusRequest?: MapRouteFocusRequest | null;
 }
+
+const ROUTES_SOURCE_ID = 'fieldi-session-routes';
+const ROUTES_CASING_LAYER_ID = 'fieldi-routes-casing';
+const ROUTES_COMPLETED_LAYER_ID = 'fieldi-routes-completed';
+const ROUTES_ACTIVE_LAYER_ID = 'fieldi-routes-active';
+const ROUTES_INTERRUPTED_LAYER_ID = 'fieldi-routes-interrupted';
+const ROUTES_POINTS_LAYER_ID = 'fieldi-routes-points';
+
+const EMPTY_ROUTES_GEOJSON: SessionRouteGeoJson = {
+  type: 'FeatureCollection',
+  features: [],
+};
 
 type MapStatus = 'loading' | 'ready' | 'error' | 'unavailable';
 
@@ -64,6 +88,8 @@ export function MapCanvas({
   onAttributionChange,
   deviceLocation = null,
   recenterRequest = null,
+  routesGeoJson = null,
+  routeFocusRequest = null,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -75,13 +101,20 @@ export function MapCanvas({
   const accuracyMarkerRef = useRef<MapLibreMarker | null>(null);
   const accuracyRingElRef = useRef<HTMLDivElement | null>(null);
   const deviceLocationRef = useRef<DeviceLocationFix | null>(deviceLocation);
+  const routesGeoJsonRef = useRef<SessionRouteGeoJson>(
+    routesGeoJson ?? EMPTY_ROUTES_GEOJSON,
+  );
+  const themeRef = useRef<UiTheme>(theme);
   const hasAutoCenteredRef = useRef(false);
   const lastRecenterIdRef = useRef<number | null>(null);
+  const lastRouteFocusIdRef = useRef<number | null>(null);
   const targetPitchRef = useRef<number>(
     explodedOpen ? 52 : viewMode === '3d' ? 50 : 0,
   );
 
   deviceLocationRef.current = deviceLocation;
+  routesGeoJsonRef.current = routesGeoJson ?? EMPTY_ROUTES_GEOJSON;
+  themeRef.current = theme;
 
   cameraRef.current = camera;
   onCameraChangeRef.current = onCameraChange;
@@ -135,6 +168,124 @@ export function MapCanvas({
     setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
     syncAccuracyRingScale(map);
   }, [syncAccuracyRingScale]);
+
+  const syncRouteLayers = useCallback((map: MapLibreMap) => {
+    const data = routesGeoJsonRef.current;
+    const isLight = themeRef.current === 'light';
+    const existingSource = map.getSource(ROUTES_SOURCE_ID) as
+      | { setData?: (next: SessionRouteGeoJson) => void }
+      | undefined;
+
+    if (existingSource && typeof existingSource.setData === 'function') {
+      existingSource.setData(data);
+    } else {
+      map.addSource(ROUTES_SOURCE_ID, {
+        type: 'geojson',
+        data: data as never,
+      });
+    }
+
+    const activeColor = isLight ? '#202124' : '#E8EAED';
+    const completedColor = isLight ? '#5F6368' : '#9AA0A6';
+    const casingColor = isLight ? 'rgba(255,255,255,0.75)' : 'rgba(32,33,36,0.85)';
+
+    if (!map.getLayer(ROUTES_CASING_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTES_CASING_LAYER_ID,
+        type: 'line',
+        source: ROUTES_SOURCE_ID,
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': casingColor,
+          'line-width': ['case', ['get', 'isFocused'], 7, 5],
+          'line-opacity': 0.85,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTES_COMPLETED_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTES_COMPLETED_LAYER_ID,
+        type: 'line',
+        source: ROUTES_SOURCE_ID,
+        filter: [
+          'all',
+          ['==', ['geometry-type'], 'LineString'],
+          ['!=', ['get', 'sessionStatus'], 'active'],
+          ['!=', ['get', 'interrupted'], true],
+        ],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': completedColor,
+          'line-width': ['case', ['get', 'isFocused'], 4.2, 2.8],
+          'line-opacity': 0.9,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTES_ACTIVE_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTES_ACTIVE_LAYER_ID,
+        type: 'line',
+        source: ROUTES_SOURCE_ID,
+        filter: [
+          'all',
+          ['==', ['geometry-type'], 'LineString'],
+          ['==', ['get', 'sessionStatus'], 'active'],
+          ['!=', ['get', 'interrupted'], true],
+        ],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': activeColor,
+          'line-width': ['case', ['get', 'isFocused'], 4.6, 3.4],
+          'line-opacity': 0.98,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTES_INTERRUPTED_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTES_INTERRUPTED_LAYER_ID,
+        type: 'line',
+        source: ROUTES_SOURCE_ID,
+        filter: [
+          'all',
+          ['==', ['geometry-type'], 'LineString'],
+          ['==', ['get', 'interrupted'], true],
+        ],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': activeColor,
+          'line-width': ['case', ['get', 'isFocused'], 4, 3],
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.85,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTES_POINTS_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTES_POINTS_LAYER_ID,
+        type: 'circle',
+        source: ROUTES_SOURCE_ID,
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': [
+            'case',
+            ['==', ['get', 'kind'], 'single'],
+            5,
+            ['get', 'isFocused'],
+            5.5,
+            4,
+          ],
+          'circle-color': activeColor,
+          'circle-stroke-color': casingColor,
+          'circle-stroke-width': 2,
+        },
+      });
+    }
+  }, []);
 
   // Initialize MapLibre GL JS WebGL engine once
   useEffect(() => {
@@ -304,6 +455,7 @@ export function MapCanvas({
           });
         }
         syncProjectedGeometry(map);
+        syncRouteLayers(map);
         setStatus('ready');
       });
     });
@@ -321,6 +473,7 @@ export function MapCanvas({
     retryNonce,
     onAttributionChange,
     syncProjectedGeometry,
+    syncRouteLayers,
   ]);
 
   // Synchronize 2D/3D & Exploded Mode oblique camera tilt smoothly without resetting center/zoom
@@ -437,6 +590,45 @@ export function MapCanvas({
       essential: true,
     });
   }, [recenterRequest, mapReady]);
+
+  // Keep recorded GPS session routes synchronized with live GeoJSON data
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.isStyleLoaded()) return;
+    syncRouteLayers(map);
+  }, [routesGeoJson, theme, mapReady, syncRouteLayers]);
+
+  // Honor explicit "View on Map" route focus requests
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !routeFocusRequest) return;
+    if (lastRouteFocusIdRef.current === routeFocusRequest.id) return;
+    lastRouteFocusIdRef.current = routeFocusRequest.id;
+
+    const { west, south, east, north } = routeFocusRequest.bounds;
+    if (west === east && south === north) {
+      map.easeTo({
+        center: [west, south],
+        zoom: Math.max(map.getZoom(), 16),
+        duration: 550,
+        essential: true,
+      });
+      return;
+    }
+
+    map.fitBounds(
+      [
+        [west, south],
+        [east, north],
+      ],
+      {
+        padding: { top: 96, right: 48, bottom: 220, left: 48 },
+        maxZoom: 17,
+        duration: 600,
+        essential: true,
+      },
+    );
+  }, [routeFocusRequest, mapReady]);
 
   return (
     <div

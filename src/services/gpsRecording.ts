@@ -1,0 +1,460 @@
+export type GpsSampleSource = 'native-fg-service' | 'capacitor-watch';
+
+export interface GpsSample {
+  /** Deterministic dedupe key: sessionId:segmentIndex:timestamp:lat5:lng5 */
+  id: string;
+  sessionId: string;
+  /** Increments on each resume / recovery so pauses never draw phantom lines */
+  segmentIndex: number;
+  latitude: number;
+  longitude: number;
+  timestamp: number;
+  accuracyMeters: number | null;
+  altitudeMeters: number | null;
+  speedMps: number | null;
+  headingDegrees: number | null;
+  source: GpsSampleSource;
+}
+
+export interface GpsSampleInput {
+  sessionId: string;
+  segmentIndex: number;
+  latitude: number;
+  longitude: number;
+  timestamp: number;
+  accuracyMeters?: number | null;
+  altitudeMeters?: number | null;
+  speedMps?: number | null;
+  headingDegrees?: number | null;
+  source: GpsSampleSource;
+}
+
+export type SessionRecordingStatus =
+  | 'idle'
+  | 'recording'
+  | 'paused'
+  | 'permission-required'
+  | 'gps-unavailable'
+  | 'interrupted'
+  | 'completed';
+
+export interface SessionRouteMetadata {
+  id: string;
+  title: string;
+  status: 'draft' | 'active' | 'paused' | 'completed';
+  interrupted: boolean;
+}
+
+export interface RouteLineProperties {
+  sessionId: string;
+  sessionTitle: string;
+  sessionStatus: 'draft' | 'active' | 'paused' | 'completed';
+  interrupted: boolean;
+  segmentIndex: number;
+  pointCount: number;
+  startedAt: number;
+  endedAt: number;
+  distanceMeters: number;
+  gapBroken: boolean;
+  isFocused: boolean;
+}
+
+export interface RoutePointProperties {
+  sessionId: string;
+  sessionTitle: string;
+  sessionStatus: 'draft' | 'active' | 'paused' | 'completed';
+  interrupted: boolean;
+  timestamp: number;
+  kind: 'start' | 'end' | 'single';
+  isFocused: boolean;
+}
+
+export interface SessionRouteGeoJson {
+  type: 'FeatureCollection';
+  features: Array<
+    | {
+        type: 'Feature';
+        geometry: {
+          type: 'LineString';
+          coordinates: [number, number][];
+        };
+        properties: RouteLineProperties;
+      }
+    | {
+        type: 'Feature';
+        geometry: {
+          type: 'Point';
+          coordinates: [number, number];
+        };
+        properties: RoutePointProperties;
+      }
+  >;
+}
+
+export interface RouteBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/** Break line segments if no sample arrived for >60s (prevents misleading chords across signal loss). */
+export const ROUTE_GAP_TIME_THRESHOLD_MS = 60_000;
+
+/** Break line segments if consecutive points jump >500m over a >15s interval (teleport/restart gap). */
+export const ROUTE_GAP_DISTANCE_METERS = 500;
+export const ROUTE_GAP_JUMP_TIME_MS = 15_000;
+
+function isFiniteCoord(lat: unknown, lng: unknown): lat is number {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
+function toFiniteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function buildGpsSampleId(
+  sessionId: string,
+  segmentIndex: number,
+  timestamp: number,
+  latitude: number,
+  longitude: number,
+): string {
+  const latKey = latitude.toFixed(6);
+  const lngKey = longitude.toFixed(6);
+  return `${sessionId}:${segmentIndex}:${Math.trunc(timestamp)}:${latKey}:${lngKey}`;
+}
+
+export function createGpsSample(input: GpsSampleInput): GpsSample | null {
+  if (!input.sessionId || !input.sessionId.trim()) return null;
+  if (!isFiniteCoord(input.latitude, input.longitude)) return null;
+  if (typeof input.timestamp !== 'number' || !Number.isFinite(input.timestamp)) {
+    return null;
+  }
+
+  const segmentIndex =
+    Number.isFinite(input.segmentIndex) && input.segmentIndex >= 0
+      ? Math.trunc(input.segmentIndex)
+      : 0;
+  const timestamp = Math.trunc(input.timestamp);
+
+  return {
+    id: buildGpsSampleId(
+      input.sessionId,
+      segmentIndex,
+      timestamp,
+      input.latitude,
+      input.longitude,
+    ),
+    sessionId: input.sessionId,
+    segmentIndex,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    timestamp,
+    accuracyMeters: toFiniteOrNull(input.accuracyMeters),
+    altitudeMeters: toFiniteOrNull(input.altitudeMeters),
+    speedMps: toFiniteOrNull(input.speedMps),
+    headingDegrees: toFiniteOrNull(input.headingDegrees),
+    source: input.source,
+  };
+}
+
+export function normalizeStoredGpsSample(raw: unknown): GpsSample | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<GpsSample>;
+  const source: GpsSampleSource =
+    candidate.source === 'native-fg-service'
+      ? 'native-fg-service'
+      : 'capacitor-watch';
+
+  return createGpsSample({
+    sessionId: typeof candidate.sessionId === 'string' ? candidate.sessionId : '',
+    segmentIndex:
+      typeof candidate.segmentIndex === 'number' ? candidate.segmentIndex : 0,
+    latitude: candidate.latitude as number,
+    longitude: candidate.longitude as number,
+    timestamp: candidate.timestamp as number,
+    accuracyMeters: candidate.accuracyMeters ?? null,
+    altitudeMeters: candidate.altitudeMeters ?? null,
+    speedMps: candidate.speedMps ?? null,
+    headingDegrees: candidate.headingDegrees ?? null,
+    source,
+  });
+}
+
+/**
+ * Great-circle Haversine distance in meters between two WGS84 points.
+ */
+export function haversineDistanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const earthRadiusMeters = 6_371_000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return earthRadiusMeters * c;
+}
+
+export interface ContiguousSampleSegment {
+  segmentIndex: number;
+  samples: GpsSample[];
+  distanceMeters: number;
+  gapBroken: boolean;
+}
+
+/**
+ * Splits a session's recorded GPS samples into contiguous, honest segments.
+ * Breaks segments whenever:
+ *  - `segmentIndex` changes (pause/resume/interruption boundary)
+ *  - time gap exceeds ROUTE_GAP_TIME_THRESHOLD_MS
+ *  - distance jumps > ROUTE_GAP_DISTANCE_METERS across > ROUTE_GAP_JUMP_TIME_MS
+ */
+export function splitSamplesIntoContiguousSegments(
+  samples: readonly GpsSample[],
+): ContiguousSampleSegment[] {
+  if (samples.length === 0) return [];
+
+  // Deduplicate by sample ID and sort chronologically
+  const byId = new Map<string, GpsSample>();
+  for (const sample of samples) {
+    byId.set(sample.id, sample);
+  }
+  const sorted = Array.from(byId.values()).sort((a, b) => {
+    if (a.segmentIndex !== b.segmentIndex) {
+      return a.segmentIndex - b.segmentIndex;
+    }
+    return a.timestamp - b.timestamp;
+  });
+
+  const segments: ContiguousSampleSegment[] = [];
+  let current: ContiguousSampleSegment = {
+    segmentIndex: sorted[0].segmentIndex,
+    samples: [sorted[0]],
+    distanceMeters: 0,
+    gapBroken: false,
+  };
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = sorted[i - 1];
+    const next = sorted[i];
+    const dt = next.timestamp - prev.timestamp;
+    const dist = haversineDistanceMeters(
+      prev.latitude,
+      prev.longitude,
+      next.latitude,
+      next.longitude,
+    );
+
+    const isSegmentBoundary = next.segmentIndex !== prev.segmentIndex;
+    const isTimeGap = dt > ROUTE_GAP_TIME_THRESHOLD_MS;
+    const isJumpGap =
+      dt > ROUTE_GAP_JUMP_TIME_MS && dist > ROUTE_GAP_DISTANCE_METERS;
+
+    if (isSegmentBoundary || isTimeGap || isJumpGap) {
+      segments.push(current);
+      current = {
+        segmentIndex: next.segmentIndex,
+        samples: [next],
+        distanceMeters: 0,
+        gapBroken: isTimeGap || isJumpGap,
+      };
+    } else {
+      current.samples.push(next);
+      current.distanceMeters += dist;
+    }
+  }
+
+  segments.push(current);
+  return segments;
+}
+
+export function computeRouteDistanceMeters(
+  samples: readonly GpsSample[],
+): number {
+  const segments = splitSamplesIntoContiguousSegments(samples);
+  let total = 0;
+  for (const segment of segments) {
+    total += segment.distanceMeters;
+  }
+  return total;
+}
+
+export function computeRouteBounds(
+  samples: readonly GpsSample[],
+): RouteBounds | null {
+  if (samples.length === 0) return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+
+  for (const sample of samples) {
+    if (sample.longitude < west) west = sample.longitude;
+    if (sample.longitude > east) east = sample.longitude;
+    if (sample.latitude < south) south = sample.latitude;
+    if (sample.latitude > north) north = sample.latitude;
+  }
+
+  if (
+    !Number.isFinite(west) ||
+    !Number.isFinite(south) ||
+    !Number.isFinite(east) ||
+    !Number.isFinite(north)
+  ) {
+    return null;
+  }
+
+  return { west, south, east, north };
+}
+
+export function buildSessionRouteGeoJson(
+  samplesBySession: Readonly<Record<string, readonly GpsSample[]>>,
+  sessionsMeta: readonly SessionRouteMetadata[],
+  focusedSessionId: string | null = null,
+): SessionRouteGeoJson {
+  const features: SessionRouteGeoJson['features'] = [];
+  const metaMap = new Map(sessionsMeta.map((m) => [m.id, m]));
+
+  for (const [sessionId, samples] of Object.entries(samplesBySession)) {
+    if (!samples || samples.length === 0) continue;
+    const meta = metaMap.get(sessionId);
+    if (!meta) continue;
+
+    const isFocused = focusedSessionId === sessionId;
+    const segments = splitSamplesIntoContiguousSegments(samples);
+
+    for (const segment of segments) {
+      const first = segment.samples[0];
+      const last = segment.samples[segment.samples.length - 1];
+
+      if (segment.samples.length >= 2) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'LineString',
+            coordinates: segment.samples.map((s) => [s.longitude, s.latitude]),
+          },
+          properties: {
+            sessionId: meta.id,
+            sessionTitle: meta.title,
+            sessionStatus: meta.status,
+            interrupted: meta.interrupted || segment.gapBroken,
+            segmentIndex: segment.segmentIndex,
+            pointCount: segment.samples.length,
+            startedAt: first.timestamp,
+            endedAt: last.timestamp,
+            distanceMeters: segment.distanceMeters,
+            gapBroken: segment.gapBroken,
+            isFocused,
+          },
+        });
+      }
+
+      if (segment.samples.length === 1) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [first.longitude, first.latitude],
+          },
+          properties: {
+            sessionId: meta.id,
+            sessionTitle: meta.title,
+            sessionStatus: meta.status,
+            interrupted: meta.interrupted || segment.gapBroken,
+            timestamp: first.timestamp,
+            kind: 'single',
+            isFocused,
+          },
+        });
+      }
+    }
+
+    // Mark true overall start & end points when ≥2 samples exist
+    const allSorted = [...samples].sort((a, b) => a.timestamp - b.timestamp);
+    if (allSorted.length >= 2) {
+      const overallStart = allSorted[0];
+      const overallEnd = allSorted[allSorted.length - 1];
+      features.push({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [overallStart.longitude, overallStart.latitude],
+        },
+        properties: {
+          sessionId: meta.id,
+          sessionTitle: meta.title,
+          sessionStatus: meta.status,
+          interrupted: meta.interrupted,
+          timestamp: overallStart.timestamp,
+          kind: 'start',
+          isFocused,
+        },
+      });
+      features.push({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [overallEnd.longitude, overallEnd.latitude],
+        },
+        properties: {
+          sessionId: meta.id,
+          sessionTitle: meta.title,
+          sessionStatus: meta.status,
+          interrupted: meta.interrupted,
+          timestamp: overallEnd.timestamp,
+          kind: 'end',
+          isFocused,
+        },
+      });
+    }
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features,
+  };
+}
+
+export function formatDistanceMeters(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 0) return '0 m';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+export function getRecordingStatusLabel(status: SessionRecordingStatus): string {
+  switch (status) {
+    case 'idle':
+      return 'Not started';
+    case 'recording':
+      return 'Recording';
+    case 'paused':
+      return 'Paused';
+    case 'permission-required':
+      return 'Location permission required';
+    case 'gps-unavailable':
+      return 'GPS unavailable';
+    case 'interrupted':
+      return 'Interrupted recording';
+    case 'completed':
+      return 'Completed session';
+  }
+}
