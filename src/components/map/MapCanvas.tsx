@@ -8,6 +8,7 @@ import {
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import type { DeviceLocationFix } from '../../services/locationService';
+import type { FieldPinGeoJson } from '../../services/fieldPins';
 import type {
   RouteBounds,
   SessionRouteGeoJson,
@@ -46,6 +47,13 @@ export interface MapRouteFocusRequest {
   bounds: RouteBounds;
 }
 
+export interface MapPinFocusRequest {
+  id: number;
+  pinId: string;
+  latitude: number;
+  longitude: number;
+}
+
 export interface MapCanvasProps {
   selectedStyle: MapStyleId;
   viewMode: MapViewMode;
@@ -60,6 +68,11 @@ export interface MapCanvasProps {
   recenterRequest?: MapRecenterRequest | null;
   routesGeoJson?: SessionRouteGeoJson | null;
   routeFocusRequest?: MapRouteFocusRequest | null;
+  pinsGeoJson?: FieldPinGeoJson | null;
+  pinFocusRequest?: MapPinFocusRequest | null;
+  onSelectPin?: (pinId: string) => void;
+  isPickingLocation?: boolean;
+  onPickLocation?: (coords: { latitude: number; longitude: number }) => void;
 }
 
 const ROUTES_SOURCE_ID = 'fieldi-session-routes';
@@ -69,7 +82,22 @@ const ROUTES_ACTIVE_LAYER_ID = 'fieldi-routes-active';
 const ROUTES_INTERRUPTED_LAYER_ID = 'fieldi-routes-interrupted';
 const ROUTES_POINTS_LAYER_ID = 'fieldi-routes-points';
 
+const PINS_SOURCE_ID = 'fieldi-field-pins';
+const PINS_WAYPOINT_LAYER_ID = 'fieldi-pins-waypoint';
+const PINS_OBSERVATION_LAYER_ID = 'fieldi-pins-observation';
+const PINS_QUICK_CAPTURE_LAYER_ID = 'fieldi-pins-quick-capture';
+const ALL_PIN_LAYER_IDS = [
+  PINS_WAYPOINT_LAYER_ID,
+  PINS_OBSERVATION_LAYER_ID,
+  PINS_QUICK_CAPTURE_LAYER_ID,
+];
+
 const EMPTY_ROUTES_GEOJSON: SessionRouteGeoJson = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+const EMPTY_PINS_GEOJSON: FieldPinGeoJson = {
   type: 'FeatureCollection',
   features: [],
 };
@@ -90,6 +118,11 @@ export function MapCanvas({
   recenterRequest = null,
   routesGeoJson = null,
   routeFocusRequest = null,
+  pinsGeoJson = null,
+  pinFocusRequest = null,
+  onSelectPin,
+  isPickingLocation = false,
+  onPickLocation,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -104,16 +137,27 @@ export function MapCanvas({
   const routesGeoJsonRef = useRef<SessionRouteGeoJson>(
     routesGeoJson ?? EMPTY_ROUTES_GEOJSON,
   );
+  const pinsGeoJsonRef = useRef<FieldPinGeoJson>(
+    pinsGeoJson ?? EMPTY_PINS_GEOJSON,
+  );
+  const onSelectPinRef = useRef(onSelectPin);
+  const isPickingLocationRef = useRef(isPickingLocation);
+  const onPickLocationRef = useRef(onPickLocation);
   const themeRef = useRef<UiTheme>(theme);
   const hasAutoCenteredRef = useRef(false);
   const lastRecenterIdRef = useRef<number | null>(null);
   const lastRouteFocusIdRef = useRef<number | null>(null);
+  const lastPinFocusIdRef = useRef<number | null>(null);
   const targetPitchRef = useRef<number>(
     explodedOpen ? 52 : viewMode === '3d' ? 50 : 0,
   );
 
   deviceLocationRef.current = deviceLocation;
   routesGeoJsonRef.current = routesGeoJson ?? EMPTY_ROUTES_GEOJSON;
+  pinsGeoJsonRef.current = pinsGeoJson ?? EMPTY_PINS_GEOJSON;
+  onSelectPinRef.current = onSelectPin;
+  isPickingLocationRef.current = isPickingLocation;
+  onPickLocationRef.current = onPickLocation;
   themeRef.current = theme;
 
   cameraRef.current = camera;
@@ -287,6 +331,76 @@ export function MapCanvas({
     }
   }, []);
 
+  const syncPinLayers = useCallback((map: MapLibreMap) => {
+    const data = pinsGeoJsonRef.current;
+    const isLight = themeRef.current === 'light';
+    const existingSource = map.getSource(PINS_SOURCE_ID) as
+      | { setData?: (next: FieldPinGeoJson) => void }
+      | undefined;
+
+    if (existingSource && typeof existingSource.setData === 'function') {
+      existingSource.setData(data);
+    } else {
+      map.addSource(PINS_SOURCE_ID, {
+        type: 'geojson',
+        data: data as never,
+      });
+    }
+
+    const fg = isLight ? '#202124' : '#E8EAED';
+    const bg = isLight ? '#FFFFFF' : '#202124';
+    const obsFill = isLight ? '#3C4043' : '#9AA0A6';
+    const qcFill = isLight ? '#202124' : '#E8EAED';
+
+    // Waypoint: crisp hollow ring marker
+    if (!map.getLayer(PINS_WAYPOINT_LAYER_ID)) {
+      map.addLayer({
+        id: PINS_WAYPOINT_LAYER_ID,
+        type: 'circle',
+        source: PINS_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'waypoint'],
+        paint: {
+          'circle-radius': ['case', ['get', 'isFocused'], 9, 6.5],
+          'circle-color': bg,
+          'circle-stroke-color': fg,
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
+        },
+      });
+    }
+
+    // Observation: solid neutral marker with crisp border
+    if (!map.getLayer(PINS_OBSERVATION_LAYER_ID)) {
+      map.addLayer({
+        id: PINS_OBSERVATION_LAYER_ID,
+        type: 'circle',
+        source: PINS_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'observation'],
+        paint: {
+          'circle-radius': ['case', ['get', 'isFocused'], 9.5, 7],
+          'circle-color': obsFill,
+          'circle-stroke-color': bg,
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2],
+        },
+      });
+    }
+
+    // Quick Capture: larger high-contrast ringed marker
+    if (!map.getLayer(PINS_QUICK_CAPTURE_LAYER_ID)) {
+      map.addLayer({
+        id: PINS_QUICK_CAPTURE_LAYER_ID,
+        type: 'circle',
+        source: PINS_SOURCE_ID,
+        filter: ['==', ['get', 'kind'], 'quick-capture'],
+        paint: {
+          'circle-radius': ['case', ['get', 'isFocused'], 11, 8.5],
+          'circle-color': qcFill,
+          'circle-stroke-color': bg,
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
+        },
+      });
+    }
+  }, []);
+
   // Initialize MapLibre GL JS WebGL engine once
   useEffect(() => {
     const container = containerRef.current;
@@ -366,11 +480,60 @@ export function MapCanvas({
         }
       };
 
+      const handleMapClick = (event: {
+        point: { x: number; y: number };
+        lngLat: { lng: number; lat: number };
+      }) => {
+        if (disposed) return;
+        if (isPickingLocationRef.current && onPickLocationRef.current) {
+          onPickLocationRef.current({
+            latitude: event.lngLat.lat,
+            longitude: event.lngLat.lng,
+          });
+          return;
+        }
+        const activeLayers = ALL_PIN_LAYER_IDS.filter((id) =>
+          Boolean(instance.getLayer(id)),
+        );
+        if (activeLayers.length === 0 || !onSelectPinRef.current) return;
+        const features = instance.queryRenderedFeatures(
+          [event.point.x, event.point.y],
+          { layers: activeLayers },
+        );
+        const pinId = features?.[0]?.properties?.pinId;
+        if (typeof pinId === 'string' && pinId) {
+          onSelectPinRef.current(pinId);
+        }
+      };
+
+      const handlePointerMove = (event: { point: { x: number; y: number } }) => {
+        if (disposed) return;
+        const canvas = instance.getCanvas();
+        if (isPickingLocationRef.current) {
+          canvas.style.cursor = 'crosshair';
+          return;
+        }
+        const activeLayers = ALL_PIN_LAYER_IDS.filter((id) =>
+          Boolean(instance.getLayer(id)),
+        );
+        if (activeLayers.length === 0) {
+          canvas.style.cursor = '';
+          return;
+        }
+        const features = instance.queryRenderedFeatures(
+          [event.point.x, event.point.y],
+          { layers: activeLayers },
+        );
+        canvas.style.cursor = features && features.length > 0 ? 'pointer' : '';
+      };
+
       instance.on('load', handleLoad);
       instance.on('idle', handleIdle);
       instance.on('move', handleMove);
       instance.on('resize', handleMove);
       instance.on('error', handleError);
+      instance.on('click', handleMapClick as never);
+      instance.on('mousemove', handlePointerMove as never);
 
       setMapReady(true);
       syncProjectedGeometry(instance);
@@ -456,6 +619,7 @@ export function MapCanvas({
         }
         syncProjectedGeometry(map);
         syncRouteLayers(map);
+        syncPinLayers(map);
         setStatus('ready');
       });
     });
@@ -474,6 +638,7 @@ export function MapCanvas({
     onAttributionChange,
     syncProjectedGeometry,
     syncRouteLayers,
+    syncPinLayers,
   ]);
 
   // Synchronize 2D/3D & Exploded Mode oblique camera tilt smoothly without resetting center/zoom
@@ -629,6 +794,35 @@ export function MapCanvas({
       },
     );
   }, [routeFocusRequest, mapReady]);
+
+  // Keep field pins synchronized with live GeoJSON data
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.isStyleLoaded()) return;
+    syncPinLayers(map);
+  }, [pinsGeoJson, theme, mapReady, syncPinLayers]);
+
+  // Keep crosshair cursor updated immediately when entering/exiting location pick mode
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.getCanvas().style.cursor = isPickingLocation ? 'crosshair' : '';
+  }, [isPickingLocation, mapReady]);
+
+  // Honor explicit "View on Map" pin focus requests
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !pinFocusRequest) return;
+    if (lastPinFocusIdRef.current === pinFocusRequest.id) return;
+    lastPinFocusIdRef.current = pinFocusRequest.id;
+
+    map.easeTo({
+      center: [pinFocusRequest.longitude, pinFocusRequest.latitude],
+      zoom: Math.max(map.getZoom(), 16),
+      duration: 550,
+      essential: true,
+    });
+  }, [pinFocusRequest, mapReady]);
 
   return (
     <div

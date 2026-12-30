@@ -24,12 +24,30 @@
 
         </activity>
 
+        <!-- Embedded in-app CameraX activity for Session Quick Capture (never launches external Camera app) -->
+        <activity
+            android:name=".FieldICameraActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
         <!-- Foreground location service for continuous multi-session GPS recording -->
         <service
             android:name=".FieldILocationService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Foreground overlay service for draggable Session Quick Capture CTA -->
+        <service
+            android:name=".FieldIOverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays a draggable quick-capture floating button over other apps while the user explicitly enables it for an active field session." />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -50,6 +68,10 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 </manifest>

@@ -6,6 +6,7 @@ import type {
   MapViewMode,
 } from '../../data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
+import type { FieldPinRecord } from '../../services/fieldPins';
 import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import type { SessionRecord } from '../../services/sessionLifecycle';
 import type { DeviceLocationFix } from '../../services/locationService';
@@ -59,6 +60,13 @@ export interface DestinationShellPanelProps {
   onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
   onCloseAnalyticsSecondary: () => void;
   deviceLocation?: DeviceLocationFix | null;
+  pins: readonly FieldPinRecord[];
+  pinsLoaded: boolean;
+  pinsError: string | null;
+  getPhotoDataUrl: (photoId: string) => Promise<string | null>;
+  onViewPinOnMap: (pin: FieldPinRecord) => void;
+  onOpenCreatePin: () => void;
+  onRetryPinsLoad?: () => void;
 }
 
 export function DestinationShellPanel({
@@ -99,6 +107,13 @@ export function DestinationShellPanel({
   onOpenAnalyticsSecondary,
   onCloseAnalyticsSecondary,
   deviceLocation = null,
+  pins,
+  pinsLoaded,
+  pinsError,
+  getPhotoDataUrl,
+  onViewPinOnMap,
+  onOpenCreatePin,
+  onRetryPinsLoad,
 }: DestinationShellPanelProps) {
   const isSession = activeDestination === 'session';
   const isAnalytics = activeDestination === 'analytics';
@@ -190,7 +205,17 @@ export function DestinationShellPanel({
                   className="flex min-h-0 flex-1 flex-col"
                 >
                   {analyticsPreviewTarget === 'pins' ? (
-                    <PinsScreen onBack={onCloseAnalyticsSecondary} />
+                    <PinsScreen
+                      pins={pins}
+                      sessions={sessions}
+                      isLoaded={pinsLoaded}
+                      storageError={pinsError}
+                      getPhotoDataUrl={getPhotoDataUrl}
+                      onBack={onCloseAnalyticsSecondary}
+                      onViewPinOnMap={onViewPinOnMap}
+                      onOpenCreatePin={onOpenCreatePin}
+                      onRetryLoad={onRetryPinsLoad}
+                    />
                   ) : (
                     <AnalyticsScreen
                       onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}

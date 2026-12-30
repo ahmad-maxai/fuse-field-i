@@ -22,6 +22,7 @@ export {
 export {
   MapCanvas,
   type MapCanvasProps,
+  type MapPinFocusRequest,
   type MapRecenterRequest,
   type MapRouteFocusRequest,
 } from './MapCanvas';

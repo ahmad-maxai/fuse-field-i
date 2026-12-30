@@ -11,6 +11,9 @@ import {
 import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
 import { useSessions } from './hooks/useSessions';
 import { useSessionRecording } from './hooks/useSessionRecording';
+import { useFieldPins } from './hooks/useFieldPins';
+import { useQuickCaptureOverlay } from './hooks/useQuickCaptureOverlay';
+import type { FieldPinRecord } from './services/fieldPins';
 import type { AttributionEntry } from './services/mapProvider';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
@@ -27,10 +30,17 @@ import {
   LocationStatusPill,
   MapCanvas,
   MapTopControls,
+  type MapPinFocusRequest,
   type MapRecenterRequest,
   type MapRouteFocusRequest,
 } from './components/map';
 import { useDeviceLocation } from './hooks/useDeviceLocation';
+import {
+  CreatePinModal,
+  PinDetailModal,
+  QuickCaptureModal,
+  type CreatePinSubmitPayload,
+} from './components/pins';
 import {
   NewSessionModal,
   SessionDetailOverlay,
@@ -189,6 +199,58 @@ export default function App() {
   const [isNewSessionModalOpen, setIsNewSessionModalOpen] = useState(false);
   const [analyticsPreviewTarget, setAnalyticsPreviewTarget] =
     useState<AnalyticsSecondaryPreviewTarget | null>(null);
+
+  // Field Observations, Waypoints & Session Quick Capture (IndexedDB v3)
+  const {
+    pins,
+    isLoaded: pinsLoaded,
+    storageError: pinsError,
+    pinsGeoJson,
+    setFocusedPinId,
+    retryLoad: handleRetryPinsLoad,
+    createWaypoint,
+    createObservation,
+    createQuickCapture,
+    getPhotoDataUrl,
+  } = useFieldPins();
+
+  const [isCreatePinModalOpen, setIsCreatePinModalOpen] = useState(false);
+  const [createPinDraft, setCreatePinDraft] = useState<{
+    kind: 'waypoint' | 'observation';
+    title: string;
+    note: string;
+    sessionId: string;
+  } | null>(null);
+  const [isPickingMapLocation, setIsPickingMapLocation] = useState(false);
+  const [pickedMapCoords, setPickedMapCoords] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+
+  const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
+  const [quickCaptureSessionId, setQuickCaptureSessionId] = useState<
+    string | null
+  >(null);
+
+  const handleOpenQuickCapture = useCallback((sessionId: string | null) => {
+    setSelectedSessionId(null);
+    setQuickCaptureSessionId(sessionId);
+    setIsQuickCaptureOpen(true);
+  }, []);
+
+  const {
+    nativeOverlaySupported,
+    overlayPermissionGranted,
+    isSessionOverlayEnabled,
+    toggleSessionOverlay,
+    requestOverlayPermission,
+  } = useQuickCaptureOverlay({
+    sessions,
+    sessionsLoaded,
+    onQuickCaptureRequested: handleOpenQuickCapture,
+  });
+
   const {
     status: locationStatus,
     position: deviceLocation,
@@ -203,6 +265,9 @@ export default function App() {
   const [routeFocusRequest, setRouteFocusRequest] =
     useState<MapRouteFocusRequest | null>(null);
   const routeFocusSeqRef = useRef(0);
+  const [pinFocusRequest, setPinFocusRequest] =
+    useState<MapPinFocusRequest | null>(null);
+  const pinFocusSeqRef = useRef(0);
 
   const handleRecenterOnDevice = useCallback(async () => {
     const freshFix = await locateDeviceNow();
@@ -239,6 +304,108 @@ export default function App() {
       }
     },
     [getRouteBoundsForSession],
+  );
+
+  const handleOpenCreatePin = useCallback(() => {
+    setCreatePinDraft(null);
+    setPickedMapCoords(null);
+    setIsPickingMapLocation(false);
+    setIsCreatePinModalOpen(true);
+  }, []);
+
+  const handleRequestMapPick = useCallback(
+    (draft: {
+      kind: 'waypoint' | 'observation';
+      title: string;
+      note: string;
+      sessionId: string;
+    }) => {
+      setCreatePinDraft(draft);
+      setIsCreatePinModalOpen(false);
+      setAnalyticsPreviewTarget(null);
+      setActiveDestination('map');
+      setIsPickingMapLocation(true);
+    },
+    [],
+  );
+
+  const handleMapPickLocation = useCallback(
+    (coords: { latitude: number; longitude: number }) => {
+      setPickedMapCoords(coords);
+      setIsPickingMapLocation(false);
+      setIsCreatePinModalOpen(true);
+    },
+    [],
+  );
+
+  const handleSavePin = useCallback(
+    async (payload: CreatePinSubmitPayload) => {
+      const saved =
+        payload.kind === 'waypoint'
+          ? await createWaypoint({
+              name: payload.title,
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              accuracyMeters: payload.accuracyMeters,
+              locationSource: payload.locationSource,
+              sessionId: payload.sessionId,
+            })
+          : await createObservation({
+              title: payload.title,
+              note: payload.note,
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              accuracyMeters: payload.accuracyMeters,
+              locationSource: payload.locationSource,
+              sessionId: payload.sessionId,
+            });
+      setCreatePinDraft(null);
+      setPickedMapCoords(null);
+      setFocusedPinId(saved.id);
+      pinFocusSeqRef.current += 1;
+      setPinFocusRequest({
+        id: pinFocusSeqRef.current,
+        pinId: saved.id,
+        latitude: saved.latitude,
+        longitude: saved.longitude,
+      });
+    },
+    [createObservation, createWaypoint, setFocusedPinId],
+  );
+
+  const handleViewPinOnMap = useCallback(
+    (pin: FieldPinRecord) => {
+      setAnalyticsPreviewTarget(null);
+      setActiveDestination('map');
+      setFocusedPinId(pin.id);
+      pinFocusSeqRef.current += 1;
+      setPinFocusRequest({
+        id: pinFocusSeqRef.current,
+        pinId: pin.id,
+        latitude: pin.latitude,
+        longitude: pin.longitude,
+      });
+    },
+    [setFocusedPinId],
+  );
+
+  const handleSelectMapPin = useCallback(
+    (pinId: string) => {
+      setFocusedPinId(pinId);
+      setSelectedPinId(pinId);
+    },
+    [setFocusedPinId],
+  );
+
+  const handleToggleSessionOverlay = useCallback(
+    (sessionId: string, nextEnabled: boolean) => {
+      void toggleSessionOverlay(sessionId, nextEnabled).then((result) => {
+        if (result.needsPermission) {
+          void requestOverlayPermission();
+        }
+      });
+    },
+    [requestOverlayPermission, toggleSessionOverlay],
   );
 
   const handleOpenNewSession = useCallback(() => {
@@ -320,6 +487,15 @@ export default function App() {
   const selectedSession = selectedSessionId
     ? (sessions.find((item) => item.id === selectedSessionId) ?? null)
     : null;
+  const activeSessions = sessions.filter((item) => item.status === 'active');
+  const selectedPin = selectedPinId
+    ? (pins.find((item) => item.id === selectedPinId) ?? null)
+    : null;
+  const selectedPinSessionTitle =
+    selectedPin?.sessionId
+      ? (sessions.find((item) => item.id === selectedPin.sessionId)?.title ??
+          'Linked session')
+      : null;
 
   useEffect(() => {
     applyUiThemeToDocument(theme);
@@ -395,7 +571,32 @@ export default function App() {
           recenterRequest={recenterRequest}
           routesGeoJson={routesGeoJson}
           routeFocusRequest={routeFocusRequest}
+          pinsGeoJson={pinsGeoJson}
+          pinFocusRequest={pinFocusRequest}
+          onSelectPin={handleSelectMapPin}
+          isPickingLocation={isPickingMapLocation}
+          onPickLocation={handleMapPickLocation}
         />
+
+        {isPickingMapLocation ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed top-[calc(var(--safe-top)+14px)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-floating-overlay)] px-4 py-2 text-[12.5px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)] backdrop-blur-sm"
+          >
+            <span className="whitespace-nowrap">Tap the map to place your pin</span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPickingMapLocation(false);
+                setIsCreatePinModalOpen(true);
+              }}
+              className="rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-3 py-1 text-[11.5px] font-medium hover:bg-[var(--clipmax-surface-secondary)]"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
 
         {!controlsHidden ? (
           <>
@@ -414,10 +615,13 @@ export default function App() {
                     ? handleRecenterOnDevice
                     : undefined
                 }
+                onAddPin={
+                  activeDestination === 'map' ? handleOpenCreatePin : undefined
+                }
               />
             ) : null}
 
-            {activeDestination === 'map' ? (
+            {activeDestination === 'map' && !isPickingMapLocation ? (
               <LocationStatusPill
                 status={locationStatus}
                 error={locationError}
@@ -470,6 +674,15 @@ export default function App() {
               onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
               onCloseAnalyticsSecondary={() => setAnalyticsPreviewTarget(null)}
               deviceLocation={deviceLocation}
+              pins={pins}
+              pinsLoaded={pinsLoaded}
+              pinsError={pinsError}
+              getPhotoDataUrl={getPhotoDataUrl}
+              onViewPinOnMap={handleViewPinOnMap}
+              onOpenCreatePin={handleOpenCreatePin}
+              onRetryPinsLoad={() => {
+                void handleRetryPinsLoad();
+              }}
             />
           </>
         ) : null}
@@ -521,6 +734,52 @@ export default function App() {
               }}
               onViewRouteOnMap={handleViewRouteOnMap}
               onViewAnalytics={handleViewAnalytics}
+              overlaySupported={nativeOverlaySupported}
+              overlayPermissionGranted={overlayPermissionGranted}
+              isOverlayEnabled={isSessionOverlayEnabled(selectedSession.id)}
+              onToggleOverlay={handleToggleSessionOverlay}
+              onRequestOverlayPermission={() => {
+                void requestOverlayPermission();
+              }}
+              onOpenQuickCapture={handleOpenQuickCapture}
+            />
+          ) : null}
+          {isCreatePinModalOpen ? (
+            <CreatePinModal
+              key="create-pin-modal"
+              sessions={sessions}
+              pickedCoords={pickedMapCoords}
+              initialDraft={createPinDraft}
+              onRequestMapPick={handleRequestMapPick}
+              onClose={() => {
+                setIsCreatePinModalOpen(false);
+                setCreatePinDraft(null);
+              }}
+              onSavePin={handleSavePin}
+            />
+          ) : null}
+          {isQuickCaptureOpen ? (
+            <QuickCaptureModal
+              key="quick-capture-modal"
+              activeSessions={activeSessions}
+              initialSessionId={quickCaptureSessionId}
+              onClose={() => {
+                setIsQuickCaptureOpen(false);
+                setQuickCaptureSessionId(null);
+              }}
+              onSubmitCapture={async (input) => {
+                const saved = await createQuickCapture(input);
+                setFocusedPinId(saved.id);
+              }}
+            />
+          ) : null}
+          {selectedPin ? (
+            <PinDetailModal
+              key={`pin-detail-${selectedPin.id}`}
+              pin={selectedPin}
+              sessionTitle={selectedPinSessionTitle}
+              getPhotoDataUrl={getPhotoDataUrl}
+              onClose={() => setSelectedPinId(null)}
             />
           ) : null}
           {analyticsPreviewTarget === 'area-covered' ? (

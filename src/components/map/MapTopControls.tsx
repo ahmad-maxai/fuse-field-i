@@ -3,6 +3,7 @@ import {
   Loader2,
   LocateFixed,
   LocateOff,
+  MapPinPlus,
   Moon,
   SlidersHorizontal,
   Sun,
@@ -20,6 +21,7 @@ export interface MapTopControlsProps {
   locationStatus?: LocationServiceStatus;
   hasLocationFix?: boolean;
   onRecenter?: () => void;
+  onAddPin?: () => void;
 }
 
 function toOriginRect(element: HTMLElement): OverlayOriginRect {
@@ -40,6 +42,7 @@ export function MapTopControls({
   locationStatus = 'idle',
   hasLocationFix = false,
   onRecenter,
+  onAddPin,
 }: MapTopControlsProps) {
   const isLight = theme === 'light';
   const isLocating =
@@ -130,6 +133,19 @@ export function MapTopControls({
                 strokeWidth={1.9}
               />
             )}
+          </IconButton>
+        ) : null}
+
+        {onAddPin ? (
+          <IconButton
+            surface="floating"
+            size="md"
+            label="Add waypoint or observation"
+            data-testid="map-add-pin-btn"
+            onClick={onAddPin}
+            className="bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)]"
+          >
+            <MapPinPlus className="h-[18px] w-[18px]" strokeWidth={1.9} />
           </IconButton>
         ) : null}
       </div>

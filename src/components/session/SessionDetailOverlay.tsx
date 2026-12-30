@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
+  Camera,
   Check,
   HardDrive,
   LocateFixed,
@@ -50,6 +51,12 @@ export interface SessionDetailOverlayProps {
   onOpenAppSettings: () => void;
   onViewRouteOnMap: (sessionId: string) => void;
   onViewAnalytics: () => void;
+  overlaySupported?: boolean;
+  overlayPermissionGranted?: boolean;
+  isOverlayEnabled?: boolean;
+  onToggleOverlay?: (sessionId: string, nextEnabled: boolean) => void;
+  onRequestOverlayPermission?: () => void;
+  onOpenQuickCapture?: (sessionId: string) => void;
 }
 
 export function SessionDetailOverlay({
@@ -70,6 +77,12 @@ export function SessionDetailOverlay({
   onOpenAppSettings,
   onViewRouteOnMap,
   onViewAnalytics,
+  overlaySupported = false,
+  overlayPermissionGranted = false,
+  isOverlayEnabled = false,
+  onToggleOverlay,
+  onRequestOverlayPermission,
+  onOpenQuickCapture,
 }: SessionDetailOverlayProps) {
   const shouldReduceMotion = useReducedMotion();
   const [isEditing, setIsEditing] = useState(false);
@@ -515,6 +528,88 @@ export function SessionDetailOverlay({
                 <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.9} />
                 <span>View Route on Map</span>
               </button>
+            </div>
+          ) : null}
+
+          {/* 5b. Active-session Quick Capture & floating overlay controls */}
+          {session.status === 'active' && onOpenQuickCapture ? (
+            <div className="squircle-card mt-4 flex flex-col gap-2.5 border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-semibold text-[var(--clipmax-fg-primary)]">
+                    Session Quick Capture
+                  </p>
+                  <p className="text-[11.5px] leading-snug text-[var(--clipmax-fg-muted)]">
+                    Save a georeferenced note, contact, or photo.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="session-quick-capture-btn"
+                  onClick={() => onOpenQuickCapture(session.id)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-3.5 text-[12px] font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)]"
+                >
+                  <Camera className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  <span>Capture</span>
+                </button>
+              </div>
+
+              {onToggleOverlay ? (
+                <div className="flex flex-col gap-2 border-t border-[var(--clipmax-border-subtle)] pt-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-medium text-[var(--clipmax-fg-primary)]">
+                        Floating overlay button
+                      </p>
+                      <p className="text-[11px] leading-snug text-[var(--clipmax-fg-muted)]">
+                        {overlaySupported
+                          ? 'Draggable button displayed over other Android apps while this session is active.'
+                          : 'System overlay over other apps is available in the native Android app.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isOverlayEnabled}
+                      aria-label="Toggle floating Quick Capture overlay"
+                      data-testid="session-overlay-toggle"
+                      disabled={!overlaySupported && !isOverlayEnabled}
+                      onClick={() => onToggleOverlay(session.id, !isOverlayEnabled)}
+                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:opacity-45 ${
+                        isOverlayEnabled
+                          ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)]'
+                          : 'border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                          isOverlayEnabled
+                            ? 'translate-x-6 bg-[var(--clipmax-cta-inverted-fg)]'
+                            : 'translate-x-1 bg-[var(--clipmax-fg-muted)]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {overlaySupported && !overlayPermissionGranted ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 py-2">
+                      <p className="text-[11px] leading-snug text-[var(--clipmax-fg-muted)]">
+                        Allow &ldquo;Display over other apps&rdquo; in Android Settings to show the floating button.
+                      </p>
+                      {onRequestOverlayPermission ? (
+                        <button
+                          type="button"
+                          onClick={onRequestOverlayPermission}
+                          className="shrink-0 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-bg-main)] px-2.5 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]"
+                        >
+                          Allow
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 

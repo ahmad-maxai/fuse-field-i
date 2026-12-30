@@ -1,4 +1,9 @@
 import {
+  normalizeStoredFieldPin,
+  type FieldPinRecord,
+  type StoredPinPhoto,
+} from './fieldPins';
+import {
   normalizeStoredGpsSample,
   type GpsSample,
 } from './gpsRecording';
@@ -14,6 +19,8 @@ export const SESSION_DB_VERSION = SESSION_SCHEMA_VERSION;
 
 const SESSIONS_STORE = 'sessions';
 const GPS_SAMPLES_STORE = 'gpsSamples';
+const FIELD_PINS_STORE = 'fieldPins';
+const PIN_PHOTOS_STORE = 'pinPhotos';
 const META_STORE = 'meta';
 const SCHEMA_META_KEY = 'schema';
 
@@ -85,6 +92,23 @@ function runSchemaMigrations(
       ['sessionId', 'timestamp'],
       { unique: false },
     );
+  }
+
+  if (oldVersion < 3) {
+    if (!db.objectStoreNames.contains(FIELD_PINS_STORE)) {
+      const pinsStore = db.createObjectStore(FIELD_PINS_STORE, {
+        keyPath: 'id',
+      });
+      pinsStore.createIndex('bySession', 'sessionId', { unique: false });
+      pinsStore.createIndex('byKind', 'kind', { unique: false });
+      pinsStore.createIndex('byCreatedAt', 'createdAt', { unique: false });
+    }
+    if (!db.objectStoreNames.contains(PIN_PHOTOS_STORE)) {
+      const photosStore = db.createObjectStore(PIN_PHOTOS_STORE, {
+        keyPath: 'id',
+      });
+      photosStore.createIndex('byPinId', 'pinId', { unique: false });
+    }
   }
 
   // Record current schema version atomically within the upgrade transaction.
@@ -520,6 +544,170 @@ export async function loadAllGpsSamples(): Promise<GpsSample[]> {
           'read-failed',
           'Failed to read recorded GPS routes from local storage.',
           request.error,
+        ),
+      );
+    };
+  });
+}
+
+/**
+ * Atomically saves a georeferenced field pin and its optional Quick Capture photo
+ * in a single IndexedDB transaction so partial/broken photo references cannot occur.
+ */
+export async function saveFieldPin(
+  pin: FieldPinRecord,
+  photo?: StoredPinPhoto | null,
+): Promise<void> {
+  const db = await openSessionDatabase();
+
+  return new Promise<void>((resolve, reject) => {
+    const stores = photo
+      ? [FIELD_PINS_STORE, PIN_PHOTOS_STORE]
+      : [FIELD_PINS_STORE];
+    const tx = db.transaction(stores, 'readwrite');
+    tx.objectStore(FIELD_PINS_STORE).put(pin);
+    if (photo) {
+      tx.objectStore(PIN_PHOTOS_STORE).put(photo);
+    }
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          `Failed to save "${pin.title}" locally.`,
+          tx.error,
+        ),
+      );
+    };
+    tx.onabort = () => {
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          `Transaction aborted while saving "${pin.title}".`,
+          tx.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadAllFieldPins(): Promise<FieldPinRecord[]> {
+  const db = await openSessionDatabase();
+
+  return new Promise<FieldPinRecord[]>((resolve, reject) => {
+    const tx = db.transaction(FIELD_PINS_STORE, 'readonly');
+    const request = tx.objectStore(FIELD_PINS_STORE).getAll();
+
+    request.onsuccess = () => {
+      const rawItems = Array.isArray(request.result) ? request.result : [];
+      const records: FieldPinRecord[] = [];
+      for (const item of rawItems) {
+        const normalized = normalizeStoredFieldPin(item);
+        if (normalized) records.push(normalized);
+      }
+      records.sort((a, b) => b.createdAt - a.createdAt);
+      resolve(records);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          'Failed to load saved pins from local storage.',
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+export async function loadPinPhotoData(
+  photoId: string,
+): Promise<StoredPinPhoto | null> {
+  const db = await openSessionDatabase();
+
+  return new Promise<StoredPinPhoto | null>((resolve, reject) => {
+    const tx = db.transaction(PIN_PHOTOS_STORE, 'readonly');
+    const request = tx.objectStore(PIN_PHOTOS_STORE).get(photoId);
+
+    request.onsuccess = () => {
+      const result = request.result as StoredPinPhoto | undefined;
+      resolve(result && typeof result.dataUrl === 'string' ? result : null);
+    };
+
+    request.onerror = () => {
+      reject(
+        new SessionStorageError(
+          'read-failed',
+          'Failed to load captured photograph from local storage.',
+          request.error,
+        ),
+      );
+    };
+  });
+}
+
+/**
+ * Retention safeguard: unsynchronized pins and their photos can never be deleted.
+ */
+export async function deleteFieldPinIfSynchronized(
+  pinId: string,
+): Promise<boolean> {
+  const db = await openSessionDatabase();
+
+  return new Promise<boolean>((resolve, reject) => {
+    const tx = db.transaction([FIELD_PINS_STORE, PIN_PHOTOS_STORE], 'readwrite');
+    const pinStore = tx.objectStore(FIELD_PINS_STORE);
+    const photoStore = tx.objectStore(PIN_PHOTOS_STORE);
+    const getReq = pinStore.get(pinId);
+    let refusedError: SessionStorageError | null = null;
+    let deleted = false;
+
+    getReq.onsuccess = () => {
+      const normalized = normalizeStoredFieldPin(getReq.result);
+      if (!normalized) return;
+
+      if (normalized.syncStatus !== 'synced') {
+        refusedError = new SessionStorageError(
+          'delete-refused',
+          `Cannot delete "${normalized.title}" because it has not been synchronized.`,
+        );
+        tx.abort();
+        return;
+      }
+
+      pinStore.delete(pinId);
+      deleted = true;
+      if (normalized.photo?.photoId) {
+        photoStore.delete(normalized.photo.photoId);
+      }
+    };
+
+    tx.oncomplete = () => resolve(deleted);
+    tx.onabort = () => {
+      if (refusedError) {
+        reject(refusedError);
+        return;
+      }
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Pin deletion transaction was aborted.',
+          tx.error,
+        ),
+      );
+    };
+    tx.onerror = () => {
+      if (refusedError) {
+        reject(refusedError);
+        return;
+      }
+      reject(
+        new SessionStorageError(
+          'write-failed',
+          'Failed to delete synchronized pin.',
+          tx.error,
         ),
       );
     };

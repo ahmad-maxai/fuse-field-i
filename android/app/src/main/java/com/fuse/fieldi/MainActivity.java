@@ -1,5 +1,6 @@
 package com.fuse.fieldi;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
@@ -8,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(FieldIRecordingPlugin.class);
+        registerPlugin(FieldIQuickCapturePlugin.class);
         super.onCreate(savedInstanceState);
         if (this.bridge != null) {
             WebView webView = this.bridge.getWebView();
@@ -16,5 +18,13 @@ public class MainActivity extends BridgeActivity {
                 webView.setHorizontalScrollBarEnabled(false);
             }
         }
+        FieldIQuickCapturePlugin.dispatchQuickCaptureIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        FieldIQuickCapturePlugin.dispatchQuickCaptureIntent(intent);
     }
 }
