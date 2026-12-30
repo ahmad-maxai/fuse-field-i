@@ -14,6 +14,7 @@ import { FloatingScrollViewport } from '../ui';
 
 export interface CreateSessionInput {
   title: string;
+  initialStatus: 'draft' | 'active';
   endTimeLabel?: string;
   targetLabel?: string;
 }
@@ -292,9 +293,7 @@ export function NewSessionModal({
     setTimeSubmittedError(null);
   }
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-
+  function submitWithStatus(initialStatus: 'draft' | 'active') {
     // Validate name (allow empty fallback to default, reject whitespace-only input)
     const activeNameDraft = isEditingName ? draftName : savedName;
     if (activeNameDraft.length > 0 && activeNameDraft.trim() === '') {
@@ -331,9 +330,15 @@ export function NewSessionModal({
 
     onCreateSession({
       title: finalTitle,
+      initialStatus,
       endTimeLabel: finalEndTimeLabel,
       targetLabel: trimmedTarget || undefined,
     });
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    submitWithStatus('active');
   }
 
   const slotLabels = [
@@ -615,13 +620,20 @@ export function NewSessionModal({
             />
           </div>
 
-          {/* Row 4: Theme-inverted Start now primary CTA */}
-          <div className="flex justify-center pt-1">
+          {/* Row 4: Theme-inverted Start now primary CTA + optional Save as draft */}
+          <div className="flex flex-col items-center gap-2 pt-1">
             <button
               type="submit"
               className="inline-flex min-h-[48px] w-full max-w-[264px] items-center justify-center rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-6 py-2.5 text-[15.5px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] active:bg-[var(--clipmax-cta-inverted-bg-active)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
             >
               Start now
+            </button>
+            <button
+              type="button"
+              onClick={() => submitWithStatus('draft')}
+              className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-transparent px-4 py-1.5 text-[13px] font-medium text-[var(--clipmax-fg-muted)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
+            >
+              Save as draft
             </button>
           </div>
             </div>

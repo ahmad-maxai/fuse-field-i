@@ -1,13 +1,15 @@
-import type { SessionDateGroupData } from '../../data/sessionVisualFixtures';
+import type { SessionDateGroupData } from '../../services/sessionLifecycle';
 import { SessionDateGroup } from './SessionDateGroup';
 
 export interface SessionHistoryProps {
   groups: readonly SessionDateGroupData[];
+  nowMs: number;
   onSelectSession: (sessionId: string) => void;
 }
 
 export function SessionHistory({
   groups,
+  nowMs,
   onSelectSession,
 }: SessionHistoryProps) {
   return (
@@ -16,6 +18,7 @@ export function SessionHistory({
         <SessionDateGroup
           key={group.id}
           group={group}
+          nowMs={nowMs}
           onSelectSession={onSelectSession}
         />
       ))}

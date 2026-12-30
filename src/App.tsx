@@ -9,12 +9,7 @@ import {
   type MapViewMode,
 } from './data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from './data/analyticsVisualFixtures';
-import {
-  formatNewSessionDateTimeLabel,
-  getNextSessionIdentity,
-  INITIAL_SESSION_RECORDS,
-  type SessionRecord,
-} from './data/sessionVisualFixtures';
+import { useSessions } from './hooks/useSessions';
 import type { AttributionEntry } from './services/mapProvider';
 import type { OverlayOriginRect, PrimaryDestination } from './types/navigation';
 import {
@@ -137,10 +132,26 @@ export default function App() {
     readonly AttributionEntry[]
   >([]);
 
-  // UI-first prototype Session History & Detail Card state
-  const [sessions, setSessions] = useState<readonly SessionRecord[]>(
-    () => INITIAL_SESSION_RECORDS.map((entry) => ({ ...entry })),
-  );
+  // Persistent on-device Session Management (IndexedDB)
+  const {
+    sessions,
+    isLoaded: sessionsLoaded,
+    storageError: sessionsError,
+    nowMs: sessionsNowMs,
+    activeCount: activeSessionCount,
+    pausedCount: pausedSessionCount,
+    draftCount: draftSessionCount,
+    interruptedCount: interruptedSessionCount,
+    nextSessionIdentity,
+    dismissStorageError: handleDismissSessionsError,
+    retryLoad: handleRetrySessionsLoad,
+    createSession: createLocalSession,
+    startSession: handleStartSession,
+    pauseSession: handlePauseSession,
+    resumeSession: handleResumeSession,
+    completeSession: handleCompleteSession,
+    renameSession: handleRenameSession,
+  } = useSessions();
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
@@ -158,7 +169,6 @@ export default function App() {
   const [recenterRequest, setRecenterRequest] =
     useState<MapRecenterRequest | null>(null);
   const recenterSeqRef = useRef(0);
-  const syncTimersRef = useRef<Record<string, number>>({});
 
   const handleRecenterOnDevice = useCallback(async () => {
     const freshFix = await locateDeviceNow();
@@ -173,52 +183,6 @@ export default function App() {
     }
   }, [locateDeviceNow, deviceLocation]);
 
-  useEffect(() => {
-    const timers = syncTimersRef.current;
-    return () => {
-      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
-    };
-  }, []);
-
-  const handleRenameSession = useCallback(
-    (sessionId: string, nextTitle: string) => {
-      const trimmed = nextTitle.trim();
-      if (!trimmed) return;
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.id === sessionId ? { ...item, title: trimmed } : item,
-        ),
-      );
-    },
-    [],
-  );
-
-  const handleTriggerSync = useCallback((sessionId: string) => {
-    setSessions((prev) => {
-      const target = prev.find((item) => item.id === sessionId);
-      if (!target || target.syncStatus === 'syncing' || target.syncStatus === 'synced') {
-        return prev;
-      }
-      return prev.map((item) =>
-        item.id === sessionId ? { ...item, syncStatus: 'syncing' } : item,
-      );
-    });
-
-    const existingTimer = syncTimersRef.current[sessionId];
-    if (existingTimer) {
-      window.clearTimeout(existingTimer);
-    }
-
-    syncTimersRef.current[sessionId] = window.setTimeout(() => {
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.id === sessionId ? { ...item, syncStatus: 'synced' } : item,
-        ),
-      );
-      delete syncTimersRef.current[sessionId];
-    }, 1000);
-  }, []);
-
   const handleViewAnalytics = useCallback(() => {
     setSelectedSessionId(null);
     setAnalyticsPreviewTarget(null);
@@ -230,34 +194,24 @@ export default function App() {
   }, []);
 
   const handleCreateSession = useCallback(
-    (input: CreateSessionInput) => {
-      const nextIdentity = getNextSessionIdentity(sessions);
-      const nextRecord: SessionRecord = {
-        id: nextIdentity.id,
-        dateGroupId: 'today',
-        code: nextIdentity.code,
-        defaultTitle: nextIdentity.defaultTitle,
-        title: input.title.trim() || nextIdentity.defaultTitle,
-        dateTimeLabel: formatNewSessionDateTimeLabel(new Date()),
-        durationLabel: '0hr 00m',
-        syncStatus: 'not-synced',
-        inProgress: true,
+    async (input: CreateSessionInput) => {
+      const created = await createLocalSession({
+        title: input.title,
+        initialStatus: input.initialStatus,
         endTimeLabel: input.endTimeLabel,
         targetLabel: input.targetLabel,
-      };
-
-      setSessions((prev) => [nextRecord, ...prev]);
-      setIsNewSessionModalOpen(false);
-      setSelectedSessionId(nextRecord.id);
+      });
+      if (created) {
+        setIsNewSessionModalOpen(false);
+        setSelectedSessionId(created.id);
+      }
     },
-    [sessions],
+    [createLocalSession],
   );
 
   const selectedSession = selectedSessionId
     ? (sessions.find((item) => item.id === selectedSessionId) ?? null)
     : null;
-
-  const nextSessionIdentity = getNextSessionIdentity(sessions);
 
   useEffect(() => {
     applyUiThemeToDocument(theme);
@@ -384,8 +338,19 @@ export default function App() {
               camera={camera}
               attributionItems={attributionItems}
               sessions={sessions}
+              sessionsLoaded={sessionsLoaded}
+              sessionsError={sessionsError}
+              sessionsNowMs={sessionsNowMs}
+              activeSessionCount={activeSessionCount}
+              pausedSessionCount={pausedSessionCount}
+              draftSessionCount={draftSessionCount}
+              interruptedSessionCount={interruptedSessionCount}
               onSelectSession={setSelectedSessionId}
               onOpenNewSession={handleOpenNewSession}
+              onRetrySessionsLoad={() => {
+                void handleRetrySessionsLoad();
+              }}
+              onDismissSessionsError={handleDismissSessionsError}
               analyticsPreviewTarget={analyticsPreviewTarget}
               onOpenAnalyticsSecondary={setAnalyticsPreviewTarget}
               onCloseAnalyticsSecondary={() => setAnalyticsPreviewTarget(null)}
@@ -400,16 +365,30 @@ export default function App() {
               key={`new-session-${nextSessionIdentity.id}`}
               nextIdentity={nextSessionIdentity}
               onClose={() => setIsNewSessionModalOpen(false)}
-              onCreateSession={handleCreateSession}
+              onCreateSession={(input) => {
+                void handleCreateSession(input);
+              }}
             />
           ) : null}
           {selectedSession ? (
             <SessionDetailOverlay
               key={selectedSession.id}
               session={selectedSession}
+              nowMs={sessionsNowMs}
               onClose={() => setSelectedSessionId(null)}
               onRenameSession={handleRenameSession}
-              onTriggerSync={handleTriggerSync}
+              onStartSession={(sessionId) => {
+                void handleStartSession(sessionId);
+              }}
+              onPauseSession={(sessionId) => {
+                void handlePauseSession(sessionId);
+              }}
+              onResumeSession={(sessionId) => {
+                void handleResumeSession(sessionId);
+              }}
+              onCompleteSession={(sessionId) => {
+                void handleCompleteSession(sessionId);
+              }}
               onViewAnalytics={handleViewAnalytics}
             />
           ) : null}

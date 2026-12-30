@@ -1,14 +1,16 @@
-import type { SessionDateGroupData } from '../../data/sessionVisualFixtures';
+import type { SessionDateGroupData } from '../../services/sessionLifecycle';
 import { Divider } from '../ui';
 import { SessionCard } from './SessionCard';
 
 export interface SessionDateGroupProps {
   group: SessionDateGroupData;
+  nowMs: number;
   onSelectSession: (sessionId: string) => void;
 }
 
 export function SessionDateGroup({
   group,
+  nowMs,
   onSelectSession,
 }: SessionDateGroupProps) {
   return (
@@ -32,6 +34,7 @@ export function SessionDateGroup({
             <SessionCard
               key={session.id}
               session={session}
+              nowMs={nowMs}
               onSelectSession={onSelectSession}
             />
           ))}

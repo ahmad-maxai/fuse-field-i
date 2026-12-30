@@ -6,7 +6,7 @@ import type {
   MapViewMode,
 } from '../../data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
-import type { SessionRecord } from '../../data/sessionVisualFixtures';
+import type { SessionRecord } from '../../services/sessionLifecycle';
 import type { DeviceLocationFix } from '../../services/locationService';
 import type { AttributionEntry } from '../../services/mapProvider';
 import type { PrimaryDestination } from '../../types/navigation';
@@ -38,8 +38,17 @@ export interface DestinationShellPanelProps {
   camera: MapCameraState;
   attributionItems: readonly AttributionEntry[];
   sessions: readonly SessionRecord[];
+  sessionsLoaded: boolean;
+  sessionsError: string | null;
+  sessionsNowMs: number;
+  activeSessionCount: number;
+  pausedSessionCount: number;
+  draftSessionCount: number;
+  interruptedSessionCount: number;
   onSelectSession: (sessionId: string) => void;
   onOpenNewSession: () => void;
+  onRetrySessionsLoad?: () => void;
+  onDismissSessionsError?: () => void;
   analyticsPreviewTarget: AnalyticsSecondaryPreviewTarget | null;
   onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
   onCloseAnalyticsSecondary: () => void;
@@ -64,8 +73,17 @@ export function DestinationShellPanel({
   camera,
   attributionItems,
   sessions,
+  sessionsLoaded,
+  sessionsError,
+  sessionsNowMs,
+  activeSessionCount,
+  pausedSessionCount,
+  draftSessionCount,
+  interruptedSessionCount,
   onSelectSession,
   onOpenNewSession,
+  onRetrySessionsLoad,
+  onDismissSessionsError,
   analyticsPreviewTarget,
   onOpenAnalyticsSecondary,
   onCloseAnalyticsSecondary,
@@ -182,8 +200,17 @@ export function DestinationShellPanel({
                 >
                   <SessionScreen
                     sessions={sessions}
+                    isLoaded={sessionsLoaded}
+                    storageError={sessionsError}
+                    nowMs={sessionsNowMs}
+                    activeCount={activeSessionCount}
+                    pausedCount={pausedSessionCount}
+                    draftCount={draftSessionCount}
+                    interruptedCount={interruptedSessionCount}
                     onSelectSession={onSelectSession}
                     onOpenNewSession={onOpenNewSession}
+                    onRetryLoad={onRetrySessionsLoad}
+                    onDismissStorageError={onDismissSessionsError}
                   />
                   <Divider />
                 </motion.div>

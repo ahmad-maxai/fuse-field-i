@@ -3,114 +3,54 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   Check,
-  CheckCircle2,
-  Clock,
-  Loader2,
+  HardDrive,
+  Pause,
   Pencil,
+  Play,
+  Square,
   X,
 } from 'lucide-react';
-import type {
-  SessionRecord,
-  SessionSyncState,
-} from '../../data/sessionVisualFixtures';
+import {
+  computeSessionDurationMs,
+  formatSessionDateTimeLabel,
+  formatSessionDuration,
+  formatSessionTimeOnly,
+  getSessionStatusLabel,
+  type SessionRecord,
+} from '../../services/sessionLifecycle';
 import { FloatingScrollViewport } from '../ui';
 
 export interface SessionDetailOverlayProps {
   session: SessionRecord;
+  nowMs: number;
   onClose: () => void;
-  onRenameSession: (sessionId: string, nextTitle: string) => void;
-  onTriggerSync: (sessionId: string) => void;
+  onRenameSession: (
+    sessionId: string,
+    nextTitle: string,
+  ) => Promise<boolean> | boolean;
+  onStartSession: (sessionId: string) => void;
+  onPauseSession: (sessionId: string) => void;
+  onResumeSession: (sessionId: string) => void;
+  onCompleteSession: (sessionId: string) => void;
   onViewAnalytics: () => void;
-}
-
-interface SyncPresentation {
-  label: string;
-  helper: string;
-  actionLabel: string;
-  actionDisabled: boolean;
-}
-
-function getSyncPresentation(status: SessionSyncState): SyncPresentation {
-  switch (status) {
-    case 'not-synced':
-      return {
-        label: 'Not synced',
-        helper: 'Awaiting synchronization (UI prototype)',
-        actionLabel: 'Sync',
-        actionDisabled: false,
-      };
-    case 'syncing':
-      return {
-        label: 'Syncing…',
-        helper: 'Updating prototype synchronization state…',
-        actionLabel: 'Syncing…',
-        actionDisabled: true,
-      };
-    case 'synced':
-      return {
-        label: 'Synced',
-        helper: 'Marked synced in prototype preview (no server upload)',
-        actionLabel: 'View Analytics',
-        actionDisabled: false,
-      };
-    case 'sync-failed':
-      return {
-        label: 'Sync failed',
-        helper: 'Prototype sync did not complete — retry available',
-        actionLabel: 'Retry Sync',
-        actionDisabled: false,
-      };
-  }
-}
-
-function SyncStatusIcon({ status }: { status: SessionSyncState }) {
-  switch (status) {
-    case 'not-synced':
-      return (
-        <Clock
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-muted)]"
-          strokeWidth={1.9}
-          aria-hidden="true"
-        />
-      );
-    case 'syncing':
-      return (
-        <Loader2
-          className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[var(--clipmax-fg-primary)]"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-      );
-    case 'synced':
-      return (
-        <CheckCircle2
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
-          strokeWidth={1.9}
-          aria-hidden="true"
-        />
-      );
-    case 'sync-failed':
-      return (
-        <AlertCircle
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
-          strokeWidth={1.9}
-          aria-hidden="true"
-        />
-      );
-  }
 }
 
 export function SessionDetailOverlay({
   session,
+  nowMs,
   onClose,
   onRenameSession,
-  onTriggerSync,
+  onStartSession,
+  onPauseSession,
+  onResumeSession,
+  onCompleteSession,
   onViewAnalytics,
 }: SessionDetailOverlayProps) {
   const shouldReduceMotion = useReducedMotion();
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(session.title);
   const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -155,28 +95,41 @@ export function SessionDetailOverlay({
     setIsEditing(false);
   }
 
-  function handleSubmitRename(event: FormEvent) {
+  async function handleSubmitRename(event: FormEvent) {
     event.preventDefault();
     const trimmed = draftTitle.trim();
     if (!trimmed) {
       setEditError('Session title cannot be empty.');
       return;
     }
-    onRenameSession(session.id, trimmed);
-    setEditError(null);
-    setIsEditing(false);
-  }
-
-  const syncInfo = getSyncPresentation(session.syncStatus);
-
-  function handlePrimaryAction() {
-    if (session.syncStatus === 'syncing') return;
-    if (session.syncStatus === 'synced') {
-      onViewAnalytics();
-      return;
+    setIsSavingTitle(true);
+    const saved = await onRenameSession(session.id, trimmed);
+    setIsSavingTitle(false);
+    if (saved) {
+      setEditError(null);
+      setIsEditing(false);
+    } else {
+      setEditError('Could not save the updated title locally.');
     }
-    onTriggerSync(session.id);
   }
+
+  const statusLabel = getSessionStatusLabel(session.status, session.interrupted);
+  const durationMs = computeSessionDurationMs(session, nowMs);
+  const showSeconds =
+    session.status === 'active' ||
+    (session.status === 'paused' && durationMs > 0);
+  const durationText =
+    session.status === 'draft' && durationMs === 0
+      ? 'Not started'
+      : formatSessionDuration(durationMs, { includeSeconds: showSeconds });
+  const dateTimeLabel = formatSessionDateTimeLabel(
+    session.startedAt ?? session.createdAt,
+  );
+  const linkedTotal =
+    session.linkedData.gpsSampleCount +
+    session.linkedData.routeIds.length +
+    session.linkedData.observationIds.length +
+    session.linkedData.networkSampleCount;
 
   return (
     <div
@@ -219,140 +172,297 @@ export function SessionDetailOverlay({
           className="min-h-0 flex-auto"
           contentClassName="p-6"
         >
-        {/* 1. Header — Session identity & inline rename */}
-        {isEditing ? (
-          <form onSubmit={handleSubmitRename} className="flex flex-col gap-2.5">
-            <label
-              htmlFor="session-rename-input"
-              className="text-xs font-medium text-[var(--clipmax-fg-muted)]"
-            >
-              Rename session
-            </label>
-            <input
-              ref={inputRef}
-              id="session-rename-input"
-              type="text"
-              value={draftTitle}
-              maxLength={80}
-              onChange={(event) => {
-                setDraftTitle(event.target.value);
-                if (editError) setEditError(null);
-              }}
-              aria-invalid={editError ? 'true' : undefined}
-              className="min-h-[44px] w-full rounded-xl border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-main)] px-3 py-2 text-[15px] font-medium text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
-            />
-            {editError ? (
-              <p
-                role="alert"
-                className="text-xs font-medium text-[var(--clipmax-fg-primary)]"
+          {/* 1. Header — Session identity & inline rename */}
+          {isEditing ? (
+            <form onSubmit={handleSubmitRename} className="flex flex-col gap-2.5">
+              <label
+                htmlFor="session-rename-input"
+                className="text-xs font-medium text-[var(--clipmax-fg-muted)]"
               >
-                {editError}
-              </p>
-            ) : null}
-            <div className="flex items-center justify-end gap-2 pt-0.5">
+                Rename session
+              </label>
+              <input
+                ref={inputRef}
+                id="session-rename-input"
+                type="text"
+                value={draftTitle}
+                maxLength={80}
+                onChange={(event) => {
+                  setDraftTitle(event.target.value);
+                  if (editError) setEditError(null);
+                }}
+                aria-invalid={editError ? 'true' : undefined}
+                className="min-h-[44px] w-full rounded-xl border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-main)] px-3 py-2 text-[15px] font-medium text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
+              />
+              {editError ? (
+                <p
+                  role="alert"
+                  className="text-xs font-medium text-[var(--clipmax-fg-primary)]"
+                >
+                  {editError}
+                </p>
+              ) : null}
+              <div className="flex items-center justify-end gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={isSavingTitle}
+                  onClick={handleCancelEdit}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-transparent px-4 py-1.5 text-xs font-medium text-[var(--clipmax-fg-muted)] transition-colors hover:bg-[var(--clipmax-surface-primary-hover)] hover:text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTitle}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-1.5 text-xs font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:opacity-60"
+                >
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+                  <span>{isSavingTitle ? 'Saving…' : 'Save'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <h2
+                  title={session.title}
+                  className="truncate text-[21px] font-semibold leading-snug tracking-[-0.01em] text-[var(--clipmax-fg-primary)]"
+                >
+                  {session.title}
+                </h2>
+              </div>
               <button
                 type="button"
-                onClick={handleCancelEdit}
-                className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-transparent px-4 py-1.5 text-xs font-medium text-[var(--clipmax-fg-muted)] transition-colors hover:bg-[var(--clipmax-surface-primary-hover)] hover:text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                aria-label="Edit session title"
+                onClick={handleStartEdit}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-transparent text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-1.5 text-xs font-medium text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
-              >
-                <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-                <span>Save</span>
+                <Pencil className="h-[18px] w-[18px]" strokeWidth={1.9} />
               </button>
             </div>
-          </form>
-        ) : (
-          <div className="flex items-center justify-between gap-2">
-            <h2
-              title={session.title}
-              className="min-w-0 flex-1 truncate text-[21px] font-semibold leading-snug tracking-[-0.01em] text-[var(--clipmax-fg-primary)]"
-            >
-              {session.title}
-            </h2>
-            <button
-              type="button"
-              aria-label="Edit session title"
-              onClick={handleStartEdit}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-transparent text-[var(--clipmax-fg-primary)] transition-colors hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
-            >
-              <Pencil className="h-[18px] w-[18px]" strokeWidth={1.9} />
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* 2. Date & start time */}
-        <p className="font-mono-tabular mt-2.5 text-[13.5px] font-medium tracking-[0.02em] text-[var(--clipmax-fg-muted)]">
-          {session.dateTimeLabel}
-        </p>
-
-        {/* 3. Duration & optional scheduled metadata */}
-        <div className="mt-3 flex flex-col gap-1">
-          <p className="text-[15px] leading-snug">
-            <span className="text-[var(--clipmax-fg-muted)]">Duration: </span>
-            <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
-              {session.durationLabel}
+          {/* 2. Date/time & explicit lifecycle state */}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono-tabular text-[13px] font-medium tracking-[0.02em] text-[var(--clipmax-fg-muted)]">
+              {dateTimeLabel}
+            </p>
+            <span className="text-[12.5px] font-semibold text-[var(--clipmax-fg-primary)]">
+              {statusLabel}
             </span>
-          </p>
-          {session.endTimeLabel ? (
-            <p className="text-[13.5px] leading-snug">
-              <span className="text-[var(--clipmax-fg-muted)]">End at: </span>
-              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
-                {session.endTimeLabel}
-              </span>
-            </p>
-          ) : null}
-          {session.targetLabel ? (
-            <p className="text-[13.5px] leading-snug">
-              <span className="text-[var(--clipmax-fg-muted)]">Target: </span>
-              <span className="font-medium text-[var(--clipmax-fg-primary)]">
-                {session.targetLabel}
-              </span>
-            </p>
-          ) : null}
-          {session.inProgress ? (
-            <p className="text-[12.5px] font-medium text-[var(--clipmax-fg-muted)]">
-              In progress (UI prototype)
-            </p>
-          ) : null}
-        </div>
-
-        {/* 4. Synchronization status */}
-        <div className="mt-4 flex items-start gap-2.5 border-t border-[var(--clipmax-border-subtle)] pt-4">
-          <SyncStatusIcon status={session.syncStatus} />
-          <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-medium leading-snug text-[var(--clipmax-fg-primary)]">
-              {syncInfo.label}
-            </p>
-            <p className="mt-0.5 text-[12px] leading-snug text-[var(--clipmax-fg-muted)]">
-              {syncInfo.helper}
-            </p>
           </div>
-        </div>
 
-        {/* 5. Primary action button */}
-        <div className="mt-6 flex justify-center">
-          <button
-            type="button"
-            disabled={syncInfo.actionDisabled}
-            aria-busy={session.syncStatus === 'syncing' ? 'true' : undefined}
-            onClick={handlePrimaryAction}
-            className="inline-flex min-h-[46px] min-w-[168px] items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-7 py-2.5 text-[14.5px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] active:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] disabled:cursor-not-allowed disabled:opacity-65"
-          >
-            {session.syncStatus === 'syncing' ? (
-              <Loader2
-                className="h-4 w-4 shrink-0 animate-spin"
-                strokeWidth={2}
+          {/* Interrupted session recovery note */}
+          {session.status === 'active' && session.interrupted ? (
+            <div
+              role="status"
+              className="squircle-card mt-3 flex items-start gap-2 border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-surface-primary)] px-3 py-2.5"
+            >
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
+                strokeWidth={1.9}
                 aria-hidden="true"
               />
+              <p className="text-[12px] leading-snug text-[var(--clipmax-fg-primary)]">
+                This session remained active across an app restart. All recorded
+                timestamps are preserved — resume, pause, or end it when ready.
+              </p>
+            </div>
+          ) : null}
+
+          {/* 3. Real timestamp-derived duration & lifecycle metadata */}
+          <div className="mt-3.5 flex flex-col gap-1.5">
+            <p className="text-[15px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">Duration: </span>
+              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                {durationText}
+              </span>
+            </p>
+            <p className="text-[13px] leading-snug">
+              <span className="text-[var(--clipmax-fg-muted)]">Created: </span>
+              <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                {formatSessionTimeOnly(session.createdAt)}
+              </span>
+            </p>
+            {session.startedAt !== null ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">Started: </span>
+                <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                  {formatSessionTimeOnly(session.startedAt)}
+                </span>
+              </p>
             ) : null}
-            <span>{syncInfo.actionLabel}</span>
-          </button>
-        </div>
+            {session.lastPausedAt !== null ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">
+                  Last paused:{' '}
+                </span>
+                <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                  {formatSessionTimeOnly(session.lastPausedAt)}
+                </span>
+              </p>
+            ) : null}
+            {session.completedAt !== null ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">
+                  Completed:{' '}
+                </span>
+                <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                  {formatSessionTimeOnly(session.completedAt)}
+                </span>
+              </p>
+            ) : null}
+            {session.endTimeLabel ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">
+                  Planned end:{' '}
+                </span>
+                <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
+                  {session.endTimeLabel}
+                </span>
+              </p>
+            ) : null}
+            {session.targetLabel ? (
+              <p className="text-[13px] leading-snug">
+                <span className="text-[var(--clipmax-fg-muted)]">Target: </span>
+                <span className="font-medium text-[var(--clipmax-fg-primary)]">
+                  {session.targetLabel}
+                </span>
+              </p>
+            ) : null}
+            {linkedTotal > 0 ? (
+              <p className="text-[12.5px] leading-snug text-[var(--clipmax-fg-muted)]">
+                Linked data: {session.linkedData.gpsSampleCount} GPS ·{' '}
+                {session.linkedData.routeIds.length} routes ·{' '}
+                {session.linkedData.observationIds.length} observations
+              </p>
+            ) : null}
+          </div>
+
+          {/* 4. Honest local persistence & synchronization status */}
+          <div className="mt-4 flex items-start gap-2.5 border-t border-[var(--clipmax-border-subtle)] pt-4">
+            <HardDrive
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--clipmax-fg-muted)]"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[14.5px] font-medium leading-snug text-[var(--clipmax-fg-primary)]">
+                Stored locally · Not synced
+              </p>
+              <p className="mt-0.5 text-[12px] leading-snug text-[var(--clipmax-fg-muted)]">
+                Saved on this device. Cloud sync is not enabled yet, and this
+                record will not be deleted automatically.
+              </p>
+            </div>
+          </div>
+
+          {/* 5. Lifecycle actions */}
+          <div className="mt-6 flex flex-col items-center gap-2.5">
+            {session.status === 'draft' ? (
+              <div className="flex w-full items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onStartSession(session.id)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-5 py-2.5 text-[14px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Play className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                  <span>Start Session</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCompleteSession(session.id)}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2.5 text-[13.5px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  <span>End</span>
+                </button>
+              </div>
+            ) : null}
+
+            {session.status === 'active' && session.interrupted ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onResumeSession(session.id)}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-5 py-2.5 text-[14px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Play className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                  <span>Resume Session</span>
+                </button>
+                <div className="flex w-full items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onPauseSession(session.id)}
+                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2 text-[13.5px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                  >
+                    <Pause className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} />
+                    <span>Pause</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCompleteSession(session.id)}
+                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-4 py-2 text-[13.5px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                  >
+                    <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span>End Session</span>
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {session.status === 'active' && !session.interrupted ? (
+              <div className="flex w-full items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onPauseSession(session.id)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-5 py-2.5 text-[14px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Pause className="h-4 w-4 shrink-0" strokeWidth={2.1} />
+                  <span>Pause</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCompleteSession(session.id)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-5 py-2.5 text-[14px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+                  <span>End Session</span>
+                </button>
+              </div>
+            ) : null}
+
+            {session.status === 'paused' ? (
+              <div className="flex w-full items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onResumeSession(session.id)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] px-5 py-2.5 text-[14px] font-semibold whitespace-nowrap text-[var(--clipmax-cta-inverted-fg)] transition-colors duration-150 hover:bg-[var(--clipmax-cta-inverted-bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Play className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                  <span>Resume</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCompleteSession(session.id)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-5 py-2.5 text-[14px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  <span>End Session</span>
+                </button>
+              </div>
+            ) : null}
+
+            {session.status === 'completed' ? (
+              <button
+                type="button"
+                onClick={onViewAnalytics}
+                className="inline-flex min-h-[46px] min-w-[168px] items-center justify-center gap-2 rounded-full border border-[var(--clipmax-border-control)] bg-[var(--clipmax-surface-primary)] px-7 py-2.5 text-[14.5px] font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] active:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+              >
+                <span>View Analytics</span>
+              </button>
+            ) : null}
+          </div>
         </FloatingScrollViewport>
       </motion.div>
 
