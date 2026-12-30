@@ -5,6 +5,7 @@ import {
   isNativeAndroidQuickCaptureSupported,
 } from '../services/quickCaptureBridge';
 import type { SessionRecord } from '../services/sessionLifecycle';
+import type { UiTheme } from '../theme/tokens';
 
 const OVERLAY_SESSIONS_KEY = 'fieldi-quick-capture-overlay-sessions-v1';
 
@@ -34,6 +35,7 @@ function writeStoredOverlayIds(ids: readonly string[]): void {
 export interface UseQuickCaptureOverlayOptions {
   sessions: readonly SessionRecord[];
   sessionsLoaded: boolean;
+  theme?: UiTheme;
   onQuickCaptureRequested: (sessionId: string | null) => void;
 }
 
@@ -54,6 +56,7 @@ export interface UseQuickCaptureOverlayResult {
 export function useQuickCaptureOverlay({
   sessions,
   sessionsLoaded,
+  theme = 'dark',
   onQuickCaptureRequested,
 }: UseQuickCaptureOverlayOptions): UseQuickCaptureOverlayResult {
   const nativeSupported = isNativeAndroidQuickCaptureSupported();
@@ -63,6 +66,10 @@ export function useQuickCaptureOverlay({
   );
   const onRequestedRef = useRef(onQuickCaptureRequested);
   onRequestedRef.current = onQuickCaptureRequested;
+  const themeRef = useRef<UiTheme>(theme);
+  themeRef.current = theme;
+  const lastSyncedSignatureRef = useRef<string | null>(null);
+  const lastSyncedThemeRef = useRef<UiTheme | null>(null);
 
   const activeSessionIdSet = useMemo(() => {
     const set = new Set<string>();
@@ -90,26 +97,56 @@ export function useQuickCaptureOverlay({
     });
   }, [activeSessionIdSet, sessionsLoaded]);
 
-  // Keep native Android foreground overlay service strictly synced to active enabled sessions + real labels
-  useEffect(() => {
-    if (!nativeSupported || !sessionsLoaded) return;
-    const sessionLabels: Record<string, string> = {};
+  const activeOverlaySyncPayload = useMemo(() => {
+    const enabledSet = new Set(activeEnabledSessionIds);
+    const labels: Record<string, string> = {};
+    const signatureParts: string[] = [];
     for (const session of sessions) {
-      if (activeEnabledSessionIds.includes(session.id)) {
-        sessionLabels[session.id] = session.title;
+      if (enabledSet.has(session.id)) {
+        labels[session.id] = session.title;
+        signatureParts.push(`${session.id}:${session.title}`);
       }
     }
-    void FieldIQuickCapture.setOverlaySessions({
+    signatureParts.sort();
+    return {
       sessionIds: activeEnabledSessionIds,
-      sessionLabels,
+      sessionLabels: labels,
+      signature: signatureParts.join('|'),
+    };
+  }, [activeEnabledSessionIds, sessions]);
+
+  // Keep native Android foreground overlay service synced ONLY when enabled session IDs/titles change
+  // (avoids redundant Capacitor calls & foreground service churn on routine GPS ticks).
+  useEffect(() => {
+    if (!nativeSupported || !sessionsLoaded) return;
+    if (lastSyncedSignatureRef.current === activeOverlaySyncPayload.signature) {
+      return;
+    }
+    lastSyncedSignatureRef.current = activeOverlaySyncPayload.signature;
+    const currentTheme = themeRef.current;
+    lastSyncedThemeRef.current = currentTheme;
+    void FieldIQuickCapture.setOverlaySessions({
+      sessionIds: activeOverlaySyncPayload.sessionIds,
+      sessionLabels: activeOverlaySyncPayload.sessionLabels,
+      theme: currentTheme,
     })
       .then((res) => {
         setPermissionGranted(res.permissionGranted);
       })
       .catch(() => {
-        // Keep honest state cleanly
+        lastSyncedSignatureRef.current = null;
       });
-  }, [activeEnabledSessionIds, nativeSupported, sessions, sessionsLoaded]);
+  }, [activeOverlaySyncPayload, nativeSupported, sessionsLoaded]);
+
+  // Synchronize active FIELD-I theme onto the native floating overlay in-place (zero service restart).
+  useEffect(() => {
+    if (!nativeSupported) return;
+    if (lastSyncedThemeRef.current === theme) return;
+    lastSyncedThemeRef.current = theme;
+    void FieldIQuickCapture.setOverlayTheme({ theme }).catch(() => {
+      lastSyncedThemeRef.current = null;
+    });
+  }, [nativeSupported, theme]);
 
   // Check permission & subscribe to native overlay tap events
   useEffect(() => {

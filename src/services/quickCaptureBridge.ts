@@ -57,7 +57,11 @@ interface FieldIQuickCapturePluginContract {
   setOverlaySessions(options: {
     sessionIds: string[];
     sessionLabels?: Record<string, string>;
+    theme?: 'dark' | 'light';
   }): Promise<{ isRunning: boolean; permissionGranted: boolean }>;
+  setOverlayTheme(options: { theme: 'dark' | 'light' }): Promise<{
+    theme: string;
+  }>;
   getOverlayState(): Promise<OverlayStateResult>;
   pickContact(): Promise<ContactPickResult>;
   captureInAppPhoto(): Promise<InAppPhotoCaptureResult>;

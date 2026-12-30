@@ -147,6 +147,10 @@ public class FieldIQuickCapturePlugin extends Plugin {
         if (labelsObj != null) {
             startIntent.putExtra(FieldIOverlayService.EXTRA_SESSION_LABELS, labelsObj.toString());
         }
+        String theme = call.getString("theme");
+        if (theme != null) {
+            startIntent.putExtra(FieldIOverlayService.EXTRA_OVERLAY_THEME, theme);
+        }
         try {
             ContextCompat.startForegroundService(getContext(), startIntent);
             JSObject ret = new JSObject();
@@ -156,6 +160,19 @@ public class FieldIQuickCapturePlugin extends Plugin {
         } catch (Exception ex) {
             call.reject("Unable to start Quick Capture overlay service.", ex);
         }
+    }
+
+    /**
+     * Synchronizes the active FIELD-I theme directly onto the running floating CTA
+     * in-place without restarting the foreground service or recreating its window.
+     */
+    @PluginMethod
+    public void setOverlayTheme(PluginCall call) {
+        String theme = call.getString("theme", FieldIOverlayService.THEME_DARK);
+        FieldIOverlayService.applyThemeUpdate(getContext(), theme);
+        JSObject ret = new JSObject();
+        ret.put("theme", FieldIOverlayService.normalizeTheme(theme));
+        call.resolve(ret);
     }
 
     @PluginMethod

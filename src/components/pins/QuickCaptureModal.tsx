@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -255,25 +255,35 @@ export function QuickCaptureModal({
     }
   }
 
-  const contactDraft = sanitizeContact({
-    name: contactName,
-    phone: contactPhone,
-    details: contactDetails,
-    source: contactSource,
-  });
+  const contactDraft = useMemo(
+    () =>
+      sanitizeContact({
+        name: contactName,
+        phone: contactPhone,
+        details: contactDetails,
+        source: contactSource,
+      }),
+    [contactDetails, contactName, contactPhone, contactSource],
+  );
 
   const puTrimmed = puRaw.trim();
-  const parsedPu = parsePotentialUsersInput(puTrimmed);
+  const parsedPu = useMemo(
+    () => parsePotentialUsersInput(puTrimmed),
+    [puTrimmed],
+  );
   const puValidationError =
     puTrimmed.length > 0 && parsedPu === null
       ? 'Enter a positive whole number (1 or greater).'
       : null;
 
-  const includedParts: string[] = [];
-  if (note.trim().length > 0) includedParts.push('Note');
-  if (contactDraft) includedParts.push('Contact');
-  if (photo) includedParts.push('Photo');
-  if (parsedPu !== null) includedParts.push(`P.U. (${parsedPu})`);
+  const includedParts = useMemo(() => {
+    const parts: string[] = [];
+    if (note.trim().length > 0) parts.push('Note');
+    if (contactDraft) parts.push('Contact');
+    if (photo) parts.push('Photo');
+    if (parsedPu !== null) parts.push(`P.U. (${parsedPu})`);
+    return parts;
+  }, [contactDraft, note, parsedPu, photo]);
 
   const canSubmit =
     !isSubmitting &&
@@ -355,13 +365,13 @@ export function QuickCaptureModal({
         stopWebCamera();
         onClose();
       }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/60 p-4"
     >
       <motion.div
         onClick={(e) => e.stopPropagation()}
-        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 14 }}
-        animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.18 } }}
-        exit={{ opacity: 0, scale: 0.96, y: 10, transition: { duration: 0.12 } }}
+        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1, transition: { duration: 0.11 } }}
+        exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.08 } }}
         className="squircle-panel flex max-h-[88dvh] w-full max-w-[392px] flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] p-5 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
       >
         {/* Header */}

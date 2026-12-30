@@ -248,6 +248,7 @@ export default function App() {
   } = useQuickCaptureOverlay({
     sessions,
     sessionsLoaded,
+    theme,
     onQuickCaptureRequested: handleOpenQuickCapture,
   });
 

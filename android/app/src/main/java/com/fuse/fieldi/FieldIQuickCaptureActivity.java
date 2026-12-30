@@ -23,8 +23,6 @@ import android.provider.ContactsContract;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
-import android.util.DisplayMetrics;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -126,15 +124,74 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
     private Runnable gpsTimeoutRunnable;
     private boolean isSubmitting = false;
 
+    private float cachedDensity = 1f;
+    private String activeTheme = FieldIOverlayService.THEME_DARK;
+    private int colorBg;
+    private int colorCard;
+    private int colorPrimary;
+    private int colorSecondary;
+    private int colorFg;
+    private int colorMuted;
+    private int colorSubtle;
+    private int colorBorderSubtle;
+    private int colorBorderControl;
+    private int colorCtaBg;
+    private int colorCtaFg;
+
+    private GradientDrawable tabNoteBg;
+    private GradientDrawable tabContactBg;
+    private GradientDrawable tabCameraBg;
+    private GradientDrawable tabPuBg;
+
+    private Bitmap cachedPhotoBitmap;
+    private File cachedPhotoBitmapFile;
+    private String lastSummaryText = "";
+    private String lastPuErrorText = "";
+    private boolean lastPuErrorVisible = false;
+    private boolean lastSubmitEnabled = true;
+    private float lastSubmitAlpha = 1f;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        overridePendingTransition(0, 0);
+        cachedDensity = getResources().getDisplayMetrics().density;
+        applyThemeTokens(FieldIOverlayService.loadTheme(this));
         cameraExecutor = Executors.newSingleThreadExecutor();
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         loadEligibleSessions();
         buildUi();
         switchSection(Section.NOTE);
         updateSummary();
+    }
+
+    private void applyThemeTokens(String theme) {
+        activeTheme = FieldIOverlayService.normalizeTheme(theme);
+        if (FieldIOverlayService.THEME_LIGHT.equals(activeTheme)) {
+            colorBg = Color.parseColor("#F4F5F6");
+            colorCard = Color.parseColor("#FFFFFF");
+            colorPrimary = Color.parseColor("#E9ECEF");
+            colorSecondary = Color.parseColor("#DDE1E5");
+            colorFg = Color.parseColor("#202124");
+            colorMuted = Color.parseColor("#5F6368");
+            colorSubtle = Color.parseColor("#80868B");
+            colorBorderSubtle = Color.parseColor("#1F202124");
+            colorBorderControl = Color.parseColor("#29202124");
+            colorCtaBg = Color.parseColor("#202124");
+            colorCtaFg = Color.parseColor("#FFFFFF");
+        } else {
+            colorBg = Color.parseColor("#202124");
+            colorCard = Color.parseColor("#303134");
+            colorPrimary = Color.parseColor("#3C4043");
+            colorSecondary = Color.parseColor("#5F6368");
+            colorFg = Color.parseColor("#E8EAED");
+            colorMuted = Color.parseColor("#9AA0A6");
+            colorSubtle = Color.parseColor("#7A8086");
+            colorBorderSubtle = Color.parseColor("#1FE8EAED");
+            colorBorderControl = Color.parseColor("#29E8EAED");
+            colorCtaBg = Color.parseColor("#E8EAED");
+            colorCtaFg = Color.parseColor("#202124");
+        }
     }
 
     private void loadEligibleSessions() {
@@ -160,16 +217,15 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
     }
 
     private int dp(float value) {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, dm));
+        return Math.round(value * cachedDensity);
     }
 
-    private GradientDrawable roundedBox(String fillHex, float radiusDp, String strokeHex, float strokeDp) {
+    private GradientDrawable roundedBox(int fillColor, float radiusDp, int strokeColor, float strokeDp) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(Color.parseColor(fillHex));
+        d.setColor(fillColor);
         d.setCornerRadius(dp(radiusDp));
-        if (strokeHex != null && strokeDp > 0) {
-            d.setStroke(Math.max(1, dp(strokeDp)), Color.parseColor(strokeHex));
+        if (strokeColor != Color.TRANSPARENT && strokeDp > 0) {
+            d.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
         }
         return d;
     }
@@ -184,7 +240,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedBox("#303134", 22, "#1FE8EAED", 1));
+        card.setBackground(roundedBox(colorCard, 22, colorBorderSubtle, 1));
         card.setPadding(dp(18), dp(16), dp(18), dp(16));
         card.setClickable(true);
         card.setFocusable(true);
@@ -204,18 +260,18 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText("Quick Capture");
-        title.setTextColor(Color.parseColor("#E8EAED"));
+        title.setTextColor(colorFg);
         title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         TextView subtitle = new TextView(this);
         subtitle.setText("Saves locally without leaving your current app");
-        subtitle.setTextColor(Color.parseColor("#9AA0A6"));
+        subtitle.setTextColor(colorMuted);
         subtitle.setTextSize(11.5f);
         titleCol.addView(title);
         titleCol.addView(subtitle);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button closeBtn = makePill("Close", "#3C4043", "#E8EAED", 12.5f);
+        Button closeBtn = makePill("Close", colorPrimary, colorFg, 12.5f);
         closeBtn.setOnClickListener(v -> {
             if (!isSubmitting) finish();
         });
@@ -230,8 +286,28 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
             card.addView(sLabel, slp);
 
             sessionSpinner = new Spinner(this);
-            sessionSpinner.setBackground(roundedBox("#202124", 12, "#29E8EAED", 1));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, sessionLabels);
+            sessionSpinner.setBackground(roundedBox(colorBg, 12, colorBorderControl, 1));
+            ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, sessionLabels) {
+                @NonNull
+                @Override
+                public View getView(int position, View convertView, @NonNull ViewGroup parent) {
+                    View v = super.getView(position, convertView, parent);
+                    if (v instanceof TextView) {
+                        ((TextView) v).setTextColor(colorFg);
+                    }
+                    return v;
+                }
+
+                @Override
+                public View getDropDownView(int position, View convertView, @NonNull ViewGroup parent) {
+                    View v = super.getDropDownView(position, convertView, parent);
+                    v.setBackgroundColor(colorCard);
+                    if (v instanceof TextView) {
+                        ((TextView) v).setTextColor(colorFg);
+                    }
+                    return v;
+                }
+            };
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             sessionSpinner.setAdapter(adapter);
             int preselect = sessionIds.indexOf(selectedSessionId);
@@ -242,7 +318,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         } else if (sessionIds.size() == 1) {
             TextView singleSession = new TextView(this);
             singleSession.setText("Session: " + sessionLabels.get(0));
-            singleSession.setTextColor(Color.parseColor("#9AA0A6"));
+            singleSession.setTextColor(colorMuted);
             singleSession.setTextSize(12);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(8);
@@ -252,15 +328,20 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         // 4 independent section tabs: Note | Contact | Camera | P.U.
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setBackground(roundedBox("#202124", 999, "#1FE8EAED", 1));
+        tabs.setBackground(roundedBox(colorBg, 999, colorBorderSubtle, 1));
         tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
         LinearLayout.LayoutParams tabsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
         tabsLp.topMargin = dp(12);
 
-        tabNote = makeTabButton("Note", () -> switchSection(Section.NOTE));
-        tabContact = makeTabButton("Contact", () -> switchSection(Section.CONTACT));
-        tabCamera = makeTabButton("Camera", () -> switchSection(Section.CAMERA));
-        tabPu = makeTabButton("P.U.", () -> switchSection(Section.PU));
+        tabNoteBg = roundedBox(Color.TRANSPARENT, 999, Color.TRANSPARENT, 0);
+        tabContactBg = roundedBox(Color.TRANSPARENT, 999, Color.TRANSPARENT, 0);
+        tabCameraBg = roundedBox(Color.TRANSPARENT, 999, Color.TRANSPARENT, 0);
+        tabPuBg = roundedBox(Color.TRANSPARENT, 999, Color.TRANSPARENT, 0);
+
+        tabNote = makeTabButton("Note", tabNoteBg, () -> switchSection(Section.NOTE));
+        tabContact = makeTabButton("Contact", tabContactBg, () -> switchSection(Section.CONTACT));
+        tabCamera = makeTabButton("Camera", tabCameraBg, () -> switchSection(Section.CAMERA));
+        tabPu = makeTabButton("P.U.", tabPuBg, () -> switchSection(Section.PU));
         tabs.addView(tabNote, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         tabs.addView(tabContact, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         tabs.addView(tabCamera, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -288,27 +369,27 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
 
         // Review summary
         View divider = new View(this);
-        divider.setBackgroundColor(Color.parseColor("#1FE8EAED"));
+        divider.setBackgroundColor(colorBorderSubtle);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
         divLp.topMargin = dp(8);
         card.addView(divider, divLp);
 
         summaryText = new TextView(this);
-        summaryText.setTextColor(Color.parseColor("#9AA0A6"));
+        summaryText.setTextColor(colorMuted);
         summaryText.setTextSize(11.5f);
         LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sumLp.topMargin = dp(8);
         card.addView(summaryText, sumLp);
 
         statusText = new TextView(this);
-        statusText.setTextColor(Color.parseColor("#E8EAED"));
+        statusText.setTextColor(colorFg);
         statusText.setTextSize(12);
         statusText.setVisibility(View.GONE);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stLp.topMargin = dp(6);
         card.addView(statusText, stLp);
 
-        submitButton = makePill("Save Field Pin", "#E8EAED", "#202124", 14.5f);
+        submitButton = makePill("Save Field Pin", colorCtaBg, colorCtaFg, 14.5f);
         submitButton.setTypeface(Typeface.DEFAULT_BOLD);
         submitButton.setOnClickListener(v -> handleSubmit());
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
@@ -324,18 +405,18 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
 
         noteInput = new EditText(this);
         noteInput.setHint("Write a short field note (optional)…");
-        noteInput.setHintTextColor(Color.parseColor("#7A8086"));
-        noteInput.setTextColor(Color.parseColor("#E8EAED"));
+        noteInput.setHintTextColor(colorSubtle);
+        noteInput.setTextColor(colorFg);
         noteInput.setTextSize(14);
         noteInput.setGravity(Gravity.TOP | Gravity.START);
         noteInput.setMinLines(4);
         noteInput.setMaxLines(6);
         noteInput.setPadding(dp(12), dp(10), dp(12), dp(10));
-        noteInput.setBackground(roundedBox("#202124", 14, "#29E8EAED", 1));
+        noteInput.setBackground(roundedBox(colorBg, 14, colorBorderControl, 1));
         noteInput.addTextChangedListener(summaryWatcher());
         col.addView(noteInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button clearBtn = makePill("Clear note", "#3C4043", "#E8EAED", 11.5f);
+        Button clearBtn = makePill("Clear note", colorPrimary, colorFg, 11.5f);
         clearBtn.setOnClickListener(v -> noteInput.setText(""));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
         clp.topMargin = dp(8);
@@ -348,7 +429,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        Button pickBtn = makePill("Pick Existing Contact", "#3C4043", "#E8EAED", 12.5f);
+        Button pickBtn = makePill("Pick Existing Contact", colorPrimary, colorFg, 12.5f);
         pickBtn.setOnClickListener(v -> openSingleContactPicker());
         col.addView(pickBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
 
@@ -374,7 +455,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         col.addView(contactPhoneInput, flp);
         col.addView(contactDetailsInput, flp);
 
-        Button clearBtn = makePill("Clear contact", "#3C4043", "#E8EAED", 11.5f);
+        Button clearBtn = makePill("Clear contact", colorPrimary, colorFg, 11.5f);
         clearBtn.setOnClickListener(v -> {
             contactNameInput.setText("");
             contactPhoneInput.setText("");
@@ -393,7 +474,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         col.setOrientation(LinearLayout.VERTICAL);
 
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackground(roundedBox("#202124", 14, "#1FE8EAED", 1));
+        frame.setBackground(roundedBox(colorBg, 14, colorBorderSubtle, 1));
 
         previewView = new PreviewView(this);
         previewView.setVisibility(View.GONE);
@@ -410,10 +491,10 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         idle.setPadding(dp(12), dp(18), dp(12), dp(18));
         TextView hint = new TextView(this);
         hint.setText("Embedded CameraX preview stays inside Quick Capture.");
-        hint.setTextColor(Color.parseColor("#9AA0A6"));
+        hint.setTextColor(colorMuted);
         hint.setTextSize(12);
         hint.setGravity(Gravity.CENTER);
-        Button startCamBtn = makePill("Open In-App Camera", "#3C4043", "#E8EAED", 13);
+        Button startCamBtn = makePill("Open In-App Camera", colorPrimary, colorFg, 13);
         startCamBtn.setOnClickListener(v -> ensureCameraAndStart());
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
         btnLp.topMargin = dp(10);
@@ -429,7 +510,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         liveBar.setOrientation(LinearLayout.HORIZONTAL);
         liveBar.setGravity(Gravity.CENTER);
         liveBar.setVisibility(View.GONE);
-        Button flipBtn = makePill("Flip", "#3C4043", "#E8EAED", 12.5f);
+        Button flipBtn = makePill("Flip", colorPrimary, colorFg, 12.5f);
         flipBtn.setOnClickListener(v -> {
             useFrontCamera = !useFrontCamera;
             startCameraPreview();
@@ -438,13 +519,13 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         GradientDrawable shBg = new GradientDrawable();
         shBg.setShape(GradientDrawable.OVAL);
         shBg.setColor(Color.parseColor("#E8EAED"));
-        shBg.setStroke(dp(3), Color.parseColor("#5F6368"));
+        shBg.setStroke(dp(3), colorSecondary);
         shutter.setBackground(shBg);
         shutter.setContentDescription("Take photograph");
         shutter.setOnClickListener(v -> captureCameraFrame());
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(dp(44), dp(44));
         shLp.setMargins(dp(20), 0, dp(20), 0);
-        Button stopBtn = makePill("Stop", "#3C4043", "#9AA0A6", 12.5f);
+        Button stopBtn = makePill("Stop", colorPrimary, colorMuted, 12.5f);
         stopBtn.setOnClickListener(v -> stopCameraPreview());
         liveBar.addView(flipBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
         liveBar.addView(shutter, shLp);
@@ -459,12 +540,12 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         reviewBar.setOrientation(LinearLayout.HORIZONTAL);
         reviewBar.setGravity(Gravity.CENTER);
         reviewBar.setVisibility(View.GONE);
-        Button retakeBtn = makePill("Retake", "#3C4043", "#E8EAED", 12.5f);
+        Button retakeBtn = makePill("Retake", colorPrimary, colorFg, 12.5f);
         retakeBtn.setOnClickListener(v -> {
             discardCapturedPhoto();
             ensureCameraAndStart();
         });
-        Button discardBtn = makePill("Discard", "#3C4043", "#9AA0A6", 12.5f);
+        Button discardBtn = makePill("Discard", colorPrimary, colorMuted, 12.5f);
         discardBtn.setOnClickListener(v -> discardCapturedPhoto());
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
         dLp.leftMargin = dp(12);
@@ -482,14 +563,14 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
 
         TextView heading = new TextView(this);
         heading.setText("P.U. — Potential Users");
-        heading.setTextColor(Color.parseColor("#E8EAED"));
+        heading.setTextColor(colorFg);
         heading.setTextSize(14.5f);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(heading);
 
         TextView desc = new TextView(this);
         desc.setText("Estimated potential users at this location (positive whole number). Kept separate from confirmed users and ready for future House Clusters aggregation.");
-        desc.setTextColor(Color.parseColor("#9AA0A6"));
+        desc.setTextColor(colorMuted);
         desc.setTextSize(12);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = dp(4);
@@ -504,14 +585,14 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         col.addView(puInput, ilp);
 
         puErrorText = new TextView(this);
-        puErrorText.setTextColor(Color.parseColor("#E8EAED"));
+        puErrorText.setTextColor(colorFg);
         puErrorText.setTextSize(11.5f);
         puErrorText.setVisibility(View.GONE);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         elp.topMargin = dp(6);
         col.addView(puErrorText, elp);
 
-        Button clearBtn = makePill("Clear P.U.", "#3C4043", "#E8EAED", 11.5f);
+        Button clearBtn = makePill("Clear P.U.", colorPrimary, colorFg, 11.5f);
         clearBtn.setOnClickListener(v -> puInput.setText(""));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
         clp.topMargin = dp(10);
@@ -524,41 +605,42 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
     private EditText makeTextField(String hint, int inputType) {
         EditText edit = new EditText(this);
         edit.setHint(hint);
-        edit.setHintTextColor(Color.parseColor("#7A8086"));
-        edit.setTextColor(Color.parseColor("#E8EAED"));
+        edit.setHintTextColor(colorSubtle);
+        edit.setTextColor(colorFg);
         edit.setTextSize(13.5f);
         edit.setSingleLine(true);
         edit.setInputType(inputType);
         edit.setPadding(dp(12), dp(8), dp(12), dp(8));
-        edit.setBackground(roundedBox("#202124", 12, "#29E8EAED", 1));
+        edit.setBackground(roundedBox(colorBg, 12, colorBorderControl, 1));
         return edit;
     }
 
     private TextView makeLabel(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.parseColor("#9AA0A6"));
+        tv.setTextColor(colorMuted);
         tv.setTextSize(11.5f);
         return tv;
     }
 
-    private Button makePill(String text, String bgHex, String fgHex, float sp) {
+    private Button makePill(String text, int bgColor, int fgColor, float sp) {
         Button btn = new Button(this);
         btn.setText(text);
         btn.setAllCaps(false);
-        btn.setTextColor(Color.parseColor(fgHex));
+        btn.setTextColor(fgColor);
         btn.setTextSize(sp);
         btn.setPadding(dp(14), 0, dp(14), 0);
-        btn.setBackground(roundedBox(bgHex, 999, null, 0));
+        btn.setBackground(roundedBox(bgColor, 999, Color.TRANSPARENT, 0));
         return btn;
     }
 
-    private Button makeTabButton(String label, Runnable onClick) {
+    private Button makeTabButton(String label, GradientDrawable bg, Runnable onClick) {
         Button btn = new Button(this);
         btn.setText(label);
         btn.setAllCaps(false);
         btn.setTextSize(12);
         btn.setPadding(dp(4), 0, dp(4), 0);
+        btn.setBackground(bg);
         btn.setOnClickListener(v -> onClick.run());
         return btn;
     }
@@ -580,10 +662,10 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         sectionCamera.setVisibility(next == Section.CAMERA ? View.VISIBLE : View.GONE);
         sectionPu.setVisibility(next == Section.PU ? View.VISIBLE : View.GONE);
 
-        styleTab(tabNote, next == Section.NOTE);
-        styleTab(tabContact, next == Section.CONTACT);
-        styleTab(tabCamera, next == Section.CAMERA);
-        styleTab(tabPu, next == Section.PU);
+        styleTab(tabNote, tabNoteBg, next == Section.NOTE);
+        styleTab(tabContact, tabContactBg, next == Section.CONTACT);
+        styleTab(tabCamera, tabCameraBg, next == Section.CAMERA);
+        styleTab(tabPu, tabPuBg, next == Section.PU);
 
         if (next != Section.CAMERA) {
             stopCameraPreview();
@@ -592,34 +674,49 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         }
     }
 
-    private void styleTab(Button btn, boolean active) {
-        btn.setBackground(roundedBox(active ? "#5F6368" : "#00000000", 999, null, 0));
-        btn.setTextColor(Color.parseColor(active ? "#E8EAED" : "#9AA0A6"));
+    private void styleTab(Button btn, GradientDrawable bg, boolean active) {
+        bg.setColor(active ? colorSecondary : Color.TRANSPARENT);
+        btn.setTextColor(active ? colorFg : colorMuted);
+    }
+
+    private void setPuError(String msg) {
+        if (msg == null) {
+            if (lastPuErrorVisible) {
+                puErrorText.setVisibility(View.GONE);
+                lastPuErrorVisible = false;
+            }
+            return;
+        }
+        if (!msg.equals(lastPuErrorText)) {
+            puErrorText.setText(msg);
+            lastPuErrorText = msg;
+        }
+        if (!lastPuErrorVisible) {
+            puErrorText.setVisibility(View.VISIBLE);
+            lastPuErrorVisible = true;
+        }
     }
 
     private Integer parseValidatedPu() {
         String raw = puInput.getText().toString().trim();
         if (raw.isEmpty()) {
-            puErrorText.setVisibility(View.GONE);
+            setPuError(null);
             return null;
         }
         if (!raw.matches("^\\d+$")) {
-            puErrorText.setText("Enter a positive whole number (1 or greater).");
-            puErrorText.setVisibility(View.VISIBLE);
+            setPuError("Enter a positive whole number (1 or greater).");
             return -1;
         }
         try {
             int val = Integer.parseInt(raw);
             if (val < 1) {
-                puErrorText.setText("Potential Users (P.U.) must be at least 1.");
-                puErrorText.setVisibility(View.VISIBLE);
+                setPuError("Potential Users (P.U.) must be at least 1.");
                 return -1;
             }
-            puErrorText.setVisibility(View.GONE);
+            setPuError(null);
             return val;
         } catch (NumberFormatException ex) {
-            puErrorText.setText("Enter a valid whole number.");
-            puErrorText.setVisibility(View.VISIBLE);
+            setPuError("Enter a valid whole number.");
             return -1;
         }
     }
@@ -639,18 +736,31 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         boolean puInvalid = puVal != null && puVal < 0;
         if (puVal != null && puVal >= 1) parts.add("P.U. (" + puVal + ")");
 
+        String nextSummary;
+        boolean nextEnabled;
         if (puInvalid) {
-            summaryText.setText("Fix the Potential Users (P.U.) value before saving.");
-            submitButton.setEnabled(false);
-            submitButton.setAlpha(0.45f);
+            nextSummary = "Fix the Potential Users (P.U.) value before saving.";
+            nextEnabled = false;
         } else if (parts.isEmpty()) {
-            summaryText.setText("Add at least one item (Note, Contact, Camera, or P.U.).");
-            submitButton.setEnabled(false);
-            submitButton.setAlpha(0.45f);
+            nextSummary = "Add at least one item (Note, Contact, Camera, or P.U.).";
+            nextEnabled = false;
         } else {
-            summaryText.setText("Will save: " + android.text.TextUtils.join(" · ", parts));
-            submitButton.setEnabled(!isSubmitting && !sessionIds.isEmpty());
-            submitButton.setAlpha(submitButton.isEnabled() ? 1f : 0.45f);
+            nextSummary = "Will save: " + android.text.TextUtils.join(" · ", parts);
+            nextEnabled = !isSubmitting && !sessionIds.isEmpty();
+        }
+        float nextAlpha = nextEnabled ? 1f : 0.45f;
+
+        if (!nextSummary.equals(lastSummaryText)) {
+            summaryText.setText(nextSummary);
+            lastSummaryText = nextSummary;
+        }
+        if (nextEnabled != lastSubmitEnabled) {
+            submitButton.setEnabled(nextEnabled);
+            lastSubmitEnabled = nextEnabled;
+        }
+        if (nextAlpha != lastSubmitAlpha) {
+            submitButton.setAlpha(nextAlpha);
+            lastSubmitAlpha = nextAlpha;
         }
     }
 
@@ -726,13 +836,48 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
 
     private void showCapturedPhotoState() {
         if (capturedPhotoFile == null || !capturedPhotoFile.exists()) return;
-        Bitmap bmp = BitmapFactory.decodeFile(capturedPhotoFile.getAbsolutePath());
-        if (bmp != null) capturedPreview.setImageBitmap(bmp);
+        if (cachedPhotoBitmap == null || cachedPhotoBitmap.isRecycled() || !capturedPhotoFile.equals(cachedPhotoBitmapFile)) {
+            recycleCachedPhotoBitmap();
+            Bitmap bmp = decodeSampledPreview(capturedPhotoFile, 720);
+            if (bmp != null) {
+                cachedPhotoBitmap = bmp;
+                cachedPhotoBitmapFile = capturedPhotoFile;
+                capturedPreview.setImageBitmap(bmp);
+            }
+        }
         cameraIdleBox.setVisibility(View.GONE);
         previewView.setVisibility(View.GONE);
         liveCameraBar.setVisibility(View.GONE);
         capturedPreview.setVisibility(View.VISIBLE);
         reviewPhotoBar.setVisibility(View.VISIBLE);
+    }
+
+    private Bitmap decodeSampledPreview(File file, int maxDim) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            int sample = 1;
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void recycleCachedPhotoBitmap() {
+        if (capturedPreview != null) {
+            capturedPreview.setImageDrawable(null);
+        }
+        if (cachedPhotoBitmap != null && !cachedPhotoBitmap.isRecycled()) {
+            cachedPhotoBitmap.recycle();
+        }
+        cachedPhotoBitmap = null;
+        cachedPhotoBitmapFile = null;
     }
 
     private void captureCameraFrame() {
@@ -812,7 +957,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         }
         capturedPhotoFile = null;
         capturedPhotoAtMs = 0L;
-        capturedPreview.setImageDrawable(null);
+        recycleCachedPhotoBitmap();
         capturedPreview.setVisibility(View.GONE);
         reviewPhotoBar.setVisibility(View.GONE);
         cameraIdleBox.setVisibility(View.VISIBLE);
@@ -858,6 +1003,7 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
     private void acquireFreshLocationAndSave(Integer puVal) {
         isSubmitting = true;
         submitButton.setEnabled(false);
+        lastSubmitEnabled = false;
         submitButton.setText("Acquiring GPS…");
         showStatus("Obtaining genuine device location…");
 
@@ -962,11 +1108,8 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
             submittedSuccessfully = true;
 
             Toast.makeText(this, "FIELD-I: Saved locally", Toast.LENGTH_SHORT).show();
-            showStatus("Saved locally · Returning to previous app…");
-            submitButton.setText("Saved");
-
-            // Return user directly to their previous application — NEVER launch MainActivity!
-            mainHandler.postDelayed(this::finish, 320);
+            // Return user immediately to their previous application — zero artificial delay, NEVER launch MainActivity!
+            finish();
         } catch (Exception ex) {
             failSubmission("Failed to save capture locally: " + ex.getMessage());
         }
@@ -976,6 +1119,9 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
         isSubmitting = false;
         submitButton.setText("Save Field Pin");
         submitButton.setEnabled(true);
+        submitButton.setAlpha(1f);
+        lastSubmitEnabled = true;
+        lastSubmitAlpha = 1f;
         showStatus(message);
     }
 
@@ -1046,8 +1192,15 @@ public class FieldIQuickCaptureActivity extends AppCompatActivity {
     }
 
     @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+
+    @Override
     protected void onDestroy() {
         cancelLocationUpdates();
+        recycleCachedPhotoBitmap();
         if (cameraProvider != null) {
             try {
                 cameraProvider.unbindAll();
