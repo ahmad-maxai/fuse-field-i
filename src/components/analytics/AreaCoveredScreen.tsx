@@ -54,20 +54,16 @@ import {
   findInspectableHouseClusterItem,
   type HouseClusterGeoJson,
 } from '../../services/houseClusters';
+import {
+  computeExplodedStackBounds,
+} from '../../services/exploded3dScene';
 import type { DeviceLocationFix } from '../../services/locationService';
 import { resolveAreaCoveredMapStyleSpec } from '../../services/mapProvider';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
-import {
-  projectGeoQuadFromMap,
-  resolveReferenceGeoBounds,
-  type ProjectedGeoQuad,
-  type ScreenPoint,
-  type SpatialGeoBounds,
-  type Wgs84MapProjector,
-} from '../../services/spatialLayers';
+import type { ScreenPoint, SpatialGeoBounds } from '../../services/spatialLayers';
 import { readStoredUiTheme, type UiTheme } from '../../theme/tokens';
 import { FloatingSurface } from '../ui';
-import { AreaCoveredExplodedStack } from './AreaCoveredExplodedStack';
+import { Exploded3DViewport } from './Exploded3DViewport';
 import { ExplodedInspectionOverlay } from './ExplodedInspectionOverlay';
 
 const BUNDLED_SATELLITE_BASE = '/assets/map/satellite-base.jpg';
@@ -345,20 +341,35 @@ export function AreaCoveredScreen({
     [analytics.houseClustersResult, selectedClusterFeatureId],
   );
 
+  const explodedBounds = useMemo(
+    () =>
+      computeExplodedStackBounds(
+        analytics,
+        deviceLocation,
+        DEFAULT_MAP_CAMERA.center,
+      ),
+    [analytics, deviceLocation],
+  );
+
   const mapRegionRef = useRef<HTMLDivElement | null>(null);
   const mapHostRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
-  const boundsRef = useRef<SpatialGeoBounds | null>(null);
   const styleSigRef = useRef('');
   const hasFittedInitialBoundsRef = useRef(false);
   const activeStyleRequestRef = useRef(0);
+  const baseMapCropCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const savedAreaCameraRef = useRef<{
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+  } | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [liveMapState, setLiveMapState] = useState<LiveMapState>('loading');
   const [fallbackImageFailed, setFallbackImageFailed] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [projectedQuad, setProjectedQuad] = useState<ProjectedGeoQuad | null>(
-    null,
-  );
+  const [baseMapSnapshotNonce, setBaseMapSnapshotNonce] = useState(0);
+  const [resetOrientationNonce, setResetOrientationNonce] = useState(0);
 
   // Long-press pointer tracking refs
   const activePointersRef = useRef<Set<number>>(new Set());
@@ -386,6 +397,7 @@ export function AreaCoveredScreen({
     inspectionTarget,
   );
   const mapStyleRef = useRef<AreaCoveredMapStyleId>(mapStyle);
+  const explodedBoundsRef = useRef<SpatialGeoBounds>(explodedBounds);
 
   coverageRef.current = analytics.coverageCellsGeoJson;
   routesRef.current = analytics.filteredRoutesGeoJson;
@@ -398,6 +410,7 @@ export function AreaCoveredScreen({
   analyticsRef.current = analytics;
   inspectionTargetRef.current = inspectionTarget;
   mapStyleRef.current = mapStyle;
+  explodedBoundsRef.current = explodedBounds;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(336);
@@ -456,19 +469,65 @@ export function AreaCoveredScreen({
     }
   }, []);
 
-  const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
-    const center = map.getCenter();
-    const zoom = map.getZoom();
-    setCurrentZoom(zoom);
-    const nextBounds = resolveReferenceGeoBounds(
-      center.lng,
-      center.lat,
-      zoom,
-      boundsRef.current,
-    );
-    boundsRef.current = nextBounds;
-    setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+  const captureBaseMapSnapshot = useCallback(
+    (map: MapLibreMap, targetBounds: SpatialGeoBounds) => {
+      if (!explodedModeRef.current || pulledLayerIdRef.current !== null) {
+        return;
+      }
+      // Snapshot cleanly only when MapLibre is north-up flat so bounds map 1:1 to slab UVs
+      if (Math.abs(map.getPitch()) > 1 || Math.abs(map.getBearing()) > 1) {
+        return;
+      }
+      try {
+        const srcCanvas = map.getCanvas();
+        const rect = srcCanvas.getBoundingClientRect();
+        if (
+          srcCanvas.width <= 0 ||
+          srcCanvas.height <= 0 ||
+          rect.width <= 0 ||
+          rect.height <= 0
+        ) {
+          return;
+        }
+        const scaleX = srcCanvas.width / rect.width;
+        const scaleY = srcCanvas.height / rect.height;
+        const nw = map.project([targetBounds.west, targetBounds.north]);
+        const se = map.project([targetBounds.east, targetBounds.south]);
 
+        const sx = Math.max(0, Math.min(nw.x, se.x) * scaleX);
+        const sy = Math.max(0, Math.min(nw.y, se.y) * scaleY);
+        const sw = Math.min(
+          srcCanvas.width - sx,
+          Math.abs(se.x - nw.x) * scaleX,
+        );
+        const sh = Math.min(
+          srcCanvas.height - sy,
+          Math.abs(se.y - nw.y) * scaleY,
+        );
+
+        if (sw < 16 || sh < 16) return;
+
+        let out = baseMapCropCanvasRef.current;
+        if (!out) {
+          out = document.createElement('canvas');
+          out.width = 1024;
+          out.height = 1024;
+          baseMapCropCanvasRef.current = out;
+        }
+        const ctx = out.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, out.width, out.height);
+        ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+        setBaseMapSnapshotNonce((n) => n + 1);
+      } catch {
+        // Guard safely against WebGL / CORS canvas export issues without crashing UI
+      }
+    },
+    [],
+  );
+
+  const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
+    setCurrentZoom(map.getZoom());
     const target = inspectionTargetRef.current;
     if (target) {
       const pt = map.project([target.longitude, target.latitude]);
@@ -488,17 +547,6 @@ export function AreaCoveredScreen({
     ]);
     setInspectedScreenPoint({ x: pt.x, y: pt.y });
   }, [inspectionTarget]);
-
-  const mapProjector: Wgs84MapProjector | null = useMemo(() => {
-    if (!mapReady || !projectedQuad || !mapInstanceRef.current) return null;
-    const instance = mapInstanceRef.current;
-    return {
-      project: (lngLat: [number, number]) => {
-        const pt = instance.project(lngLat);
-        return { x: pt.x, y: pt.y };
-      },
-    };
-  }, [mapReady, projectedQuad]);
 
   const syncAllMapLayers = useCallback((map: MapLibreMap) => {
     const isLight = themeRef.current === 'light';
@@ -572,9 +620,9 @@ export function AreaCoveredScreen({
       });
     }
 
-    const activeColor = inExploded ? '#E8EAED' : isLight ? '#202124' : '#E8EAED';
+    const activeColor = inExploded ? '#7DD3FC' : isLight ? '#202124' : '#E8EAED';
     const completedColor = inExploded
-      ? '#C2C7CE'
+      ? '#38BDF8'
       : isLight
         ? '#5F6368'
         : '#9AA0A6';
@@ -677,7 +725,7 @@ export function AreaCoveredScreen({
           'line-join': 'round',
         },
         paint: {
-          'line-color': activeColor,
+          'line-color': inExploded ? '#F59E0B' : activeColor,
           'line-width': 3.2,
           'line-dasharray': [2, 2],
           'line-opacity': 0.85,
@@ -798,18 +846,18 @@ export function AreaCoveredScreen({
       });
     }
 
-    const clusterFill = inExploded ? '#3C4043' : isLight ? '#202124' : '#3C4043';
+    const clusterFill = inExploded ? '#D97706' : isLight ? '#202124' : '#3C4043';
     const clusterStrokeBase = inExploded
-      ? '#E8EAED'
+      ? '#FDE68A'
       : isLight
         ? '#FFFFFF'
         : '#E8EAED';
     const singleFill = inExploded
-      ? 'rgba(232, 234, 237, 0.18)'
+      ? 'rgba(245, 158, 11, 0.25)'
       : isLight
         ? 'rgba(32, 33, 36, 0.12)'
         : 'rgba(232, 234, 237, 0.16)';
-    const singleStroke = inExploded ? '#E8EAED' : isLight ? '#3C4043' : '#E8EAED';
+    const singleStroke = inExploded ? '#FBBF24' : isLight ? '#3C4043' : '#E8EAED';
     const ungroupedFill = inExploded
       ? 'rgba(154, 160, 166, 0.18)'
       : isLight
@@ -1096,6 +1144,7 @@ export function AreaCoveredScreen({
         pitch: 0,
         maxPitch: 60,
         attributionControl: false,
+        canvasContextAttributes: { preserveDrawingBuffer: true },
       });
 
       mapInstanceRef.current = instance;
@@ -1117,8 +1166,11 @@ export function AreaCoveredScreen({
       };
 
       const handleIdle = () => {
-        if (disposed) return;
+        if (disposed || !instance) return;
         setLiveMapState((prev) => (prev === 'fallback' ? prev : 'ready'));
+        if (explodedModeRef.current && pulledLayerIdRef.current === null) {
+          captureBaseMapSnapshot(instance, explodedBoundsRef.current);
+        }
       };
 
       const handleError = (event: MapErrorEvent) => {
@@ -1327,19 +1379,82 @@ export function AreaCoveredScreen({
     activeTheme,
   ]);
 
-  // Synchronize camera pitch smoothly across View (2D/3D) and Exploded Stack overview vs Pulled-Out Layer
+  // Fit background MapLibre strictly north-up for Base Map UV capture in 3D Stack, and restore camera on exit
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
-    const targetPitch =
-      explodedMode && pulledLayerId === null
-        ? 50
-        : viewMode === '3d'
-          ? 50
-          : 0;
-    if (Math.abs(map.getPitch() - targetPitch) < 1) return;
-    map.easeTo({ pitch: targetPitch, duration: 260, essential: true });
-  }, [viewMode, explodedMode, pulledLayerId, mapReady]);
+
+    if (explodedMode && pulledLayerId === null) {
+      map.fitBounds(
+        [
+          [explodedBounds.west, explodedBounds.south],
+          [explodedBounds.east, explodedBounds.north],
+        ],
+        {
+          padding: 20,
+          bearing: 0,
+          pitch: 0,
+          maxZoom: 17,
+          duration: 0,
+        },
+      );
+      syncAllMapLayers(map);
+      captureBaseMapSnapshot(map, explodedBounds);
+      const t1 = window.setTimeout(
+        () => captureBaseMapSnapshot(map, explodedBounds),
+        360,
+      );
+      const t2 = window.setTimeout(
+        () => captureBaseMapSnapshot(map, explodedBounds),
+        1050,
+      );
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+      };
+    }
+
+    if (explodedMode && pulledLayerId !== null) {
+      map.fitBounds(
+        [
+          [explodedBounds.west, explodedBounds.south],
+          [explodedBounds.east, explodedBounds.north],
+        ],
+        {
+          padding: { top: 88, right: 28, bottom: 200, left: 28 },
+          pitch: viewMode === '3d' ? 50 : 0,
+          bearing: 0,
+          maxZoom: 17,
+          duration: 280,
+        },
+      );
+      return;
+    }
+
+    if (!explodedMode) {
+      const targetPitch = viewMode === '3d' ? 50 : 0;
+      const saved = savedAreaCameraRef.current;
+      if (saved) {
+        savedAreaCameraRef.current = null;
+        map.jumpTo({
+          center: saved.center,
+          zoom: saved.zoom,
+          bearing: saved.bearing,
+          pitch: saved.pitch,
+        });
+      } else if (Math.abs(map.getPitch() - targetPitch) >= 1) {
+        map.easeTo({ pitch: targetPitch, duration: 260, essential: true });
+      }
+    }
+  }, [
+    viewMode,
+    explodedMode,
+    pulledLayerId,
+    mapReady,
+    explodedBounds,
+    syncAllMapLayers,
+    captureBaseMapSnapshot,
+  ]);
 
   const handleResetOrientation = useCallback(() => {
     setViewMode('2d');
@@ -1350,13 +1465,23 @@ export function AreaCoveredScreen({
   }, [mapReady]);
 
   const handleEnterExplodedMode = useCallback(() => {
+    const map = mapInstanceRef.current;
+    if (map && mapReady) {
+      const c = map.getCenter();
+      savedAreaCameraRef.current = {
+        center: [c.lng, c.lat],
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+      };
+    }
     setActiveToolbar('none');
     setSelectedFeature(null);
     setPulledLayerId(null);
     setFocusedLayerId(null);
     setInspectionTarget(null);
     setExplodedMode(true);
-  }, []);
+  }, [mapReady]);
 
   const handleExitExplodedMode = useCallback(() => {
     setExplodedMode(false);
@@ -1430,7 +1555,8 @@ export function AreaCoveredScreen({
       return;
     }
 
-    if (!explodedMode || !event.isPrimary) return;
+    // In 3D stack overview (pulledLayerId === null), Exploded3DViewport handles 3D raycast long-press directly
+    if (!explodedMode || pulledLayerId === null || !event.isPrimary) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
     const clientX = event.clientX;
@@ -1675,43 +1801,47 @@ export function AreaCoveredScreen({
           </div>
         ) : null}
 
-        {/* 5-Layer Physically Separated Spatial Stack (Exploded Stack Overview) */}
-        <AreaCoveredExplodedStack
-          explodedMode={explodedMode}
-          pulledLayerId={pulledLayerId}
-          projector={mapProjector}
-          projectedQuad={projectedQuad}
-          layerVisibility={explodedLayerVisibility}
-          focusedLayerId={focusedLayerId}
-          routesGeoJson={analytics.filteredRoutesGeoJson}
-          networkGeoJson={analytics.filteredNetworkGeoJson}
-          houseClustersGeoJson={interactiveClustersGeoJson}
-          routeSegmentCount={analytics.totalRouteSegmentCount}
-          houseClusterCount={analytics.houseClustersResult.clusters.length}
-          onPullOutLayer={handlePullOutLayer}
-          onSelectHouseCluster={(featureId) => {
-            selectClusterByFeatureId(featureId);
-            const item = findInspectableHouseClusterItem(
-              analytics.houseClustersResult,
-              featureId,
-            );
-            if (item) {
-              const lat =
-                item.kind === 'ungrouped-observation'
-                  ? item.latitude
-                  : item.centroidLatitude;
-              const lng =
-                item.kind === 'ungrouped-observation'
-                  ? item.longitude
-                  : item.centroidLongitude;
+        {/* True Interactive 3D Five-Layer Exploded Stack */}
+        {explodedMode && pulledLayerId === null ? (
+          <Exploded3DViewport
+            bounds={explodedBounds}
+            layerVisibility={explodedLayerVisibility}
+            selectedLayerId={focusedLayerId}
+            routesGeoJson={analytics.filteredRoutesGeoJson}
+            networkGeoJson={analytics.filteredNetworkGeoJson}
+            houseClustersGeoJson={interactiveClustersGeoJson}
+            baseMapSnapshot={baseMapCropCanvasRef.current}
+            baseMapSnapshotNonce={baseMapSnapshotNonce}
+            inspectionCoords={inspectionTarget}
+            resetOrientationNonce={resetOrientationNonce}
+            routeSegmentCount={analytics.totalRouteSegmentCount}
+            houseClusterCount={analytics.houseClustersResult.clusters.length}
+            onSelectLayer={(layerId) => {
+              setFocusedLayerId((prev) => (prev === layerId ? null : layerId));
+            }}
+            onExpandLayer={handlePullOutLayer}
+            onLongPressCoords={({ latitude, longitude, layerId }) => {
+              if (layerId) {
+                setFocusedLayerId(layerId);
+              }
+              const map = mapInstanceRef.current;
+              let locationName: string | null = null;
+              if (map) {
+                try {
+                  const pt = map.project([longitude, latitude]);
+                  locationName = queryTileLocationName(map, [pt.x, pt.y]);
+                } catch {
+                  locationName = null;
+                }
+              }
               setInspectionTarget({
-                latitude: lat,
-                longitude: lng,
-                locationName: null,
+                latitude,
+                longitude,
+                locationName,
               });
-            }
-          }}
-        />
+            }}
+          />
+        ) : null}
 
         {/* Ordinary Area Covered Floating Header (hidden when Full-Screen Exploded Mode is active) */}
         {!explodedMode ? (
@@ -1756,6 +1886,7 @@ export function AreaCoveredScreen({
           onExitExplodedMode={handleExitExplodedMode}
           onPullOutLayer={handlePullOutLayer}
           onReturnToStack={handleReturnToStack}
+          onResetOrientation={() => setResetOrientationNonce((n) => n + 1)}
           onToggleLayerVisibility={handleToggleExplodedLayerVisibility}
           onFocusLayer={setFocusedLayerId}
           onClearInspection={() => setInspectionTarget(null)}

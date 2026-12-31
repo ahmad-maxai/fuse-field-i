@@ -47,12 +47,12 @@ test('resolveAreaCoveredMapStyleSpec produces genuinely distinct specs for terra
   });
   assert.equal(terrain.ready, true);
   if (terrain.ready) {
-    const demSource = terrain.style.sources['terrain-dem'];
-    assert.ok(demSource && demSource.type === 'raster-dem');
+    const hillshadeSource = terrain.style.sources['terrain-hillshade'];
+    assert.ok(hillshadeSource && hillshadeSource.type === 'raster');
     const hillshade = terrain.style.layers.find(
       (l) => l.id === 'terrain-hillshade-relief',
     );
-    assert.ok(hillshade && hillshade.type === 'hillshade');
+    assert.ok(hillshade && hillshade.type === 'raster');
     assert.ok(
       terrain.style.layers.some((l) => l.type === 'fill-extrusion'),
       '3d mode should include fill-extrusion buildings',

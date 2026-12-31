@@ -3,9 +3,9 @@ export {
   type AnalyticsScreenProps,
 } from './AnalyticsScreen';
 export {
-  AreaCoveredExplodedStack,
-  type AreaCoveredExplodedStackProps,
-} from './AreaCoveredExplodedStack';
+  Exploded3DViewport,
+  type Exploded3DViewportProps,
+} from './Exploded3DViewport';
 export {
   AreaCoveredScreen,
   type AreaCoveredScreenProps,

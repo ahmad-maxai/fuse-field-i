@@ -42,8 +42,8 @@ const EOX_SATELLITE_TILE_TEMPLATE =
 const ESRI_WORLD_IMAGERY_TILE_TEMPLATE =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
-const AWS_TERRARIUM_DEM_TILE_TEMPLATE =
-  'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const ESRI_WORLD_HILLSHADE_TILE_TEMPLATE =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}';
 
 const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
@@ -58,8 +58,8 @@ const ESRI_ATTRIBUTION: AttributionEntry = {
 };
 
 const TERRAIN_DEM_ATTRIBUTION: AttributionEntry = {
-  label: 'Mapzen / AWS Terrain Tiles',
-  url: 'https://registry.opendata.aws/terrain-tiles/',
+  label: 'Esri World Hillshade',
+  url: 'https://www.arcgis.com/home/item.html?id=1b243539f4514b6ba35e7d995890db1d',
 };
 
 const OPENFREEMAP_ATTRIBUTION: AttributionEntry = {
@@ -328,18 +328,17 @@ function buildOpenTerrainStyle(
     },
     {
       id: 'terrain-hillshade-relief',
-      type: 'hillshade',
-      source: 'terrain-dem',
+      type: 'raster',
+      source: 'terrain-hillshade',
       layout: {
         visibility: baseMapVisible ? 'visible' : 'none',
       },
       paint: {
-        'hillshade-illumination-direction': 315,
-        'hillshade-illumination-anchor': 'map',
-        'hillshade-exaggeration': isDark ? 0.72 : 0.64,
-        'hillshade-shadow-color': isDark ? '#111210' : '#4E5047',
-        'hillshade-highlight-color': isDark ? '#585A50' : '#FFFFFF',
-        'hillshade-accent-color': isDark ? '#32342D' : '#858778',
+        'raster-opacity': baseMapVisible ? (isDark ? 0.42 : 0.62) : 0,
+        'raster-brightness-min': isDark ? 0.04 : 0.12,
+        'raster-brightness-max': isDark ? 0.68 : 1,
+        'raster-contrast': isDark ? 0.35 : 0.25,
+        'raster-fade-duration': 160,
       },
     },
     {
@@ -461,12 +460,11 @@ function buildOpenTerrainStyle(
     name: 'FUSE FIELD-I Topographic Terrain',
     sources: {
       openmaptiles: OPEN_VECTOR_SOURCE,
-      'terrain-dem': {
-        type: 'raster-dem',
-        tiles: [AWS_TERRARIUM_DEM_TILE_TEMPLATE],
+      'terrain-hillshade': {
+        type: 'raster',
+        tiles: [ESRI_WORLD_HILLSHADE_TILE_TEMPLATE],
         tileSize: 256,
-        maxzoom: 15,
-        encoding: 'terrarium',
+        maxzoom: 16,
       },
     },
     glyphs: OPENFREEMAP_GLYPHS,
@@ -814,7 +812,7 @@ export async function resolveAreaCoveredMapStyleSpec({
     return {
       ready: true,
       providerId: 'open',
-      providerLabel: 'OpenFreeMap + AWS Terrain Hillshade',
+      providerLabel: 'OpenFreeMap + Esri World Hillshade',
       style: buildOpenTerrainStyle(theme, viewMode, baseMapVisible),
       attributionItems: [
         TERRAIN_DEM_ATTRIBUTION,

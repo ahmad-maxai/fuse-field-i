@@ -10,6 +10,7 @@ import {
   Layers,
   MapPin,
   Maximize2,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import {
@@ -30,6 +31,7 @@ export interface ExplodedInspectionOverlayProps {
   onExitExplodedMode: () => void;
   onPullOutLayer: (layerId: ExplodedLayerId) => void;
   onReturnToStack: () => void;
+  onResetOrientation: () => void;
   onToggleLayerVisibility: (layerId: ExplodedLayerId) => void;
   onFocusLayer: (layerId: ExplodedLayerId | null) => void;
   onClearInspection: () => void;
@@ -86,6 +88,14 @@ const COMPACT_LAYER_SHORT_LABELS: Record<ExplodedLayerId, string> = {
   'house-clusters': 'House Clusters',
 };
 
+const LAYER_INDICATOR_COLOR: Record<ExplodedLayerId, string> = {
+  'base-map': '#9AA0A6',
+  'users-per-neighbourhood': '#8AB4F8',
+  routes: '#38BDF8',
+  'network-strength': '#34A853',
+  'house-clusters': '#F59E0B',
+};
+
 export function ExplodedInspectionOverlay({
   pulledLayerId,
   layerVisibility,
@@ -97,12 +107,14 @@ export function ExplodedInspectionOverlay({
   onExitExplodedMode,
   onPullOutLayer,
   onReturnToStack,
+  onResetOrientation,
   onToggleLayerVisibility,
   onFocusLayer,
   onClearInspection,
 }: ExplodedInspectionOverlayProps) {
   const shouldReduceMotion = useReducedMotion();
-  const [stackDrawerExpanded, setStackDrawerExpanded] = useState(true);
+  // Keep stack list compact by default so the 3D scene occupies maximum viewport space
+  const [stackDrawerExpanded, setStackDrawerExpanded] = useState(false);
   const [copiedKind, setCopiedKind] = useState<CopyActionKind | null>(null);
 
   useEffect(() => {
@@ -115,6 +127,13 @@ export function ExplodedInspectionOverlay({
     ? APPROVED_EXPLODED_LAYER_DEFINITIONS.find((l) => l.id === pulledLayerId) ??
       null
     : null;
+
+  const selectedStackDef =
+    pulledLayerId === null && focusedLayerId
+      ? APPROVED_EXPLODED_LAYER_DEFINITIONS.find(
+          (l) => l.id === focusedLayerId,
+        ) ?? null
+      : null;
 
   const visibleCount = APPROVED_EXPLODED_LAYER_DEFINITIONS.filter(
     (l) => layerVisibility[l.id],
@@ -143,8 +162,8 @@ export function ExplodedInspectionOverlay({
       data-exploded-mode-overlay
       className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between text-[#E8EAED]"
     >
-      {/* Geographic Crosshair Target Pin pinned to inspected WGS84 coordinates */}
-      {inspectionResult && inspectedScreenPoint ? (
+      {/* 2D MapLibre Screen Crosshair Marker when inspecting inside pulled-out individual layer */}
+      {pulledLayerId !== null && inspectionResult && inspectedScreenPoint ? (
         <div
           aria-hidden="true"
           style={{
@@ -153,13 +172,13 @@ export function ExplodedInspectionOverlay({
           className="pointer-events-none fixed top-0 left-0 z-20 -translate-x-1/2 -translate-y-1/2"
         >
           <div className="relative flex h-9 w-9 items-center justify-center">
-            <span className="h-7 w-7 rounded-full border border-[#E8EAED] bg-[#202124]/60 shadow-[0_2px_10px_rgba(0,0,0,0.45)]" />
+            <span className="h-7 w-7 rounded-full border border-[#E8EAED] bg-[#202124]/65 shadow-[0_2px_10px_rgba(0,0,0,0.45)]" />
             <span className="absolute h-2 w-2 rounded-full bg-[#E8EAED]" />
           </div>
         </div>
       ) : null}
 
-      {/* Top Navigation Bar */}
+      {/* Compact Top Navigation Header */}
       <header className="pointer-events-none flex w-full items-start justify-between gap-2 px-3 pt-[max(12px,calc(var(--safe-top)+12px))] pl-[max(12px,calc(var(--safe-left)+12px))] pr-[max(12px,calc(var(--safe-right)+12px))]">
         <button
           type="button"
@@ -171,23 +190,27 @@ export function ExplodedInspectionOverlay({
           <ArrowLeft className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
         </button>
 
-        {/* Active Layer / Exploded Mode Identity */}
         <div className="pointer-events-auto flex min-h-[44px] min-w-0 items-center gap-2 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#303134] px-4 py-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.34)]">
           <div className="min-w-0 text-center">
             <p className="truncate text-[13.5px] font-semibold leading-tight text-[#E8EAED]">
               {activeLayerDef
                 ? `0${activeLayerDef.order} · ${activeLayerDef.label}`
-                : 'Exploded Mode'}
+                : selectedStackDef
+                  ? `Exploded Mode · 0${selectedStackDef.order} ${COMPACT_LAYER_SHORT_LABELS[selectedStackDef.id]}`
+                  : 'Exploded Mode'}
             </p>
-            <p className="truncate text-[10.5px] leading-tight text-[#E8EAED]/70">
+            <p className="truncate text-[10px] leading-tight text-[#E8EAED]/70">
               {activeLayerDef
                 ? layerSublabels[activeLayerDef.id] ?? activeLayerDef.emptyState
-                : `${visibleCount}/5 layers · Tap a layer to expand`}
+                : selectedStackDef
+                  ? layerSublabels[selectedStackDef.id] ??
+                    selectedStackDef.emptyState
+                  : `${visibleCount}/5 3D layers · Drag rotate · Pinch zoom`}
             </p>
           </div>
         </div>
 
-        {/* Return to Complete Stack CTA when pulled out, else spacer */}
+        {/* Reset Orientation CTA in 3D Stack Overview, OR Return to Stack CTA when pulled out */}
         {pulledLayerId !== null ? (
           <button
             type="button"
@@ -200,14 +223,19 @@ export function ExplodedInspectionOverlay({
             <span>Stack</span>
           </button>
         ) : (
-          <span
-            aria-hidden="true"
-            className="h-[44px] w-[44px] shrink-0"
-          />
+          <button
+            type="button"
+            data-testid="exploded-reset-orientation-btn"
+            aria-label="Reset 3D orientation"
+            onClick={onResetOrientation}
+            className="circle-control pointer-events-auto flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border border-[rgba(255,255,255,0.12)] bg-[#303134] text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.34)] transition-colors hover:bg-[#3C4043] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+          >
+            <RotateCcw className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+          </button>
         )}
       </header>
 
-      {/* Bottom Dock Area: Long-press Inspection Panel + Layer Stack / Pulled Switcher */}
+      {/* Bottom Dock Area: Geographic Inspection Sheet + Compact Layer Stack Controls */}
       <div className="pointer-events-none flex w-full flex-col items-center gap-2 px-2.5 pb-[max(12px,calc(var(--safe-bottom)+10px))] min-[412px]:px-3">
         {/* Long-Press Geographic & Feature Inspection Sheet */}
         <AnimatePresence>
@@ -261,10 +289,11 @@ export function ExplodedInspectionOverlay({
                 </button>
               </div>
 
-              {/* Coordinates Grid */}
               <div className="mt-2.5 grid grid-cols-2 divide-x divide-[rgba(255,255,255,0.12)] border-y border-[rgba(255,255,255,0.12)] py-2">
                 <div className="pr-3">
-                  <p className="text-[10.5px] text-[#E8EAED]/65">Latitude (WGS84)</p>
+                  <p className="text-[10.5px] text-[#E8EAED]/65">
+                    Latitude (WGS84)
+                  </p>
                   <p
                     data-testid="inspected-lat"
                     className="font-mono-tabular mt-0.5 text-[13.5px] font-semibold text-[#E8EAED]"
@@ -273,7 +302,9 @@ export function ExplodedInspectionOverlay({
                   </p>
                 </div>
                 <div className="pl-3">
-                  <p className="text-[10.5px] text-[#E8EAED]/65">Longitude (WGS84)</p>
+                  <p className="text-[10.5px] text-[#E8EAED]/65">
+                    Longitude (WGS84)
+                  </p>
                   <p
                     data-testid="inspected-lng"
                     className="font-mono-tabular mt-0.5 text-[13.5px] font-semibold text-[#E8EAED]"
@@ -283,7 +314,6 @@ export function ExplodedInspectionOverlay({
                 </div>
               </div>
 
-              {/* Recorded Feature Metadata OR Honest Unavailable Indication */}
               {inspectionResult.feature ? (
                 <div className="mt-2 space-y-1 text-[12px]">
                   <div className="flex items-baseline justify-between gap-2">
@@ -325,7 +355,6 @@ export function ExplodedInspectionOverlay({
                 </p>
               )}
 
-              {/* Three Coordinate Copy Actions */}
               <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
@@ -385,7 +414,7 @@ export function ExplodedInspectionOverlay({
           ) : null}
         </AnimatePresence>
 
-        {/* Stack Overview Controls vs Pulled-Out Layer Switcher */}
+        {/* Stack Overview Dock vs Pulled-Out Layer Switcher */}
         <AnimatePresence mode="wait" initial={false}>
           {pulledLayerId === null ? (
             <motion.section
@@ -397,20 +426,64 @@ export function ExplodedInspectionOverlay({
               transition={transition}
               className="squircle-panel pointer-events-auto w-full max-w-[480px] overflow-hidden border border-[rgba(255,255,255,0.12)] bg-[#303134]/95 shadow-[0_6px_20px_rgba(0,0,0,0.38)]"
             >
+              {/* Selected Plane Action Bar when a user selects any 3D slab */}
+              {selectedStackDef ? (
+                <div className="flex items-center justify-between gap-2 border-b border-[rgba(255,255,255,0.12)] bg-[#3C4043]/60 px-3.5 py-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor:
+                            LAYER_INDICATOR_COLOR[selectedStackDef.id],
+                        }}
+                      />
+                      <span className="truncate text-[12px] font-semibold text-[#E8EAED]">
+                        0{selectedStackDef.order} · {selectedStackDef.label}
+                      </span>
+                    </div>
+                    <p className="truncate pl-3.5 text-[10.5px] text-[#E8EAED]/72">
+                      {layerSublabels[selectedStackDef.id] ??
+                        selectedStackDef.emptyState}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="exploded-expand-selected-btn"
+                      onClick={() => onPullOutLayer(selectedStackDef.id)}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-[10px] border border-[rgba(255,255,255,0.18)] bg-[#E8EAED] px-2.5 text-[11px] font-semibold text-[#202124] hover:bg-white"
+                    >
+                      <Maximize2 className="h-3 w-3 shrink-0" />
+                      <span>Expand</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Clear selected layer highlight"
+                      onClick={() => onFocusLayer(null)}
+                      className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] border border-[rgba(255,255,255,0.12)] bg-[#303134] text-[#E8EAED] hover:bg-[#5F6368]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
                 <div className="min-w-0">
                   <p className="truncate text-[12.5px] font-semibold text-[#E8EAED]">
                     Spatial Layer Stack (5 Layers)
                   </p>
                   <p className="truncate text-[10.5px] text-[#E8EAED]/65">
-                    Tap any layer to pull out · Long-press map for coordinates
+                    Tap plane to select · Hold plane to inspect WGS84
                   </p>
                 </div>
                 <button
                   type="button"
                   aria-expanded={stackDrawerExpanded}
                   onClick={() => setStackDrawerExpanded((prev) => !prev)}
-                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2.5 text-[11px] font-medium text-[#E8EAED] hover:bg-[#5F6368]"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-3 text-[11px] font-medium text-[#E8EAED] hover:bg-[#5F6368]"
                 >
                   <span>{stackDrawerExpanded ? 'Collapse' : 'Layers'}</span>
                   <ChevronDown
@@ -435,12 +508,20 @@ export function ExplodedInspectionOverlay({
                       >
                         <button
                           type="button"
-                          data-testid={`pull-layer-${layer.id}`}
-                          onClick={() => onPullOutLayer(layer.id)}
-                          onMouseEnter={() => onFocusLayer(layer.id)}
-                          onMouseLeave={() => onFocusLayer(null)}
-                          className="flex min-h-[38px] min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
+                          onClick={() =>
+                            onFocusLayer(
+                              focusedLayerId === layer.id ? null : layer.id,
+                            )
+                          }
+                          className="flex min-h-[38px] min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
                         >
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: LAYER_INDICATOR_COLOR[layer.id],
+                            }}
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono-tabular text-[11px] text-[#E8EAED]/65">
@@ -454,11 +535,16 @@ export function ExplodedInspectionOverlay({
                               {layerSublabels[layer.id] ?? layer.emptyState}
                             </p>
                           </div>
+                        </button>
 
-                          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[#E8EAED]/75">
-                            <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                            <span>Inspect</span>
-                          </span>
+                        <button
+                          type="button"
+                          data-testid={`pull-layer-${layer.id}`}
+                          onClick={() => onPullOutLayer(layer.id)}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-[10px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2.5 text-[10.5px] font-medium text-[#E8EAED] hover:bg-[#5F6368]"
+                        >
+                          <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                          <span>Expand</span>
                         </button>
 
                         <button
@@ -495,7 +581,6 @@ export function ExplodedInspectionOverlay({
               transition={transition}
               className="w-full max-w-[480px] space-y-2"
             >
-              {/* Honest empty/unavailable notice when inspecting an unpopulated layer */}
               {!layerHasData[pulledLayerId] ? (
                 <div className="squircle-card pointer-events-auto border border-[rgba(255,255,255,0.12)] bg-[#303134]/95 px-3.5 py-2 text-[11.5px] text-[#E8EAED]/80 shadow-[0_4px_14px_rgba(0,0,0,0.3)]">
                   {pulledLayerId === 'users-per-neighbourhood'
@@ -521,6 +606,15 @@ export function ExplodedInspectionOverlay({
                             : 'border-[rgba(255,255,255,0.12)] bg-[#3C4043] text-[#E8EAED] hover:bg-[#5F6368]'
                         }`}
                       >
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: isSelected
+                              ? '#202124'
+                              : LAYER_INDICATOR_COLOR[layer.id],
+                          }}
+                        />
                         <span className="font-mono-tabular opacity-75">
                           0{layer.order}
                         </span>
