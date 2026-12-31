@@ -14,6 +14,7 @@ import type {
   SessionRouteGeoJson,
 } from '../../services/gpsRecording';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
+import type { HouseClusterGeoJson } from '../../services/houseClusters';
 
 setWorkerUrl(maplibreWorkerUrl);
 import type {
@@ -74,6 +75,9 @@ export interface MapCanvasProps {
   onSelectPin?: (pinId: string) => void;
   networkStrengthGeoJson?: NetworkStrengthGeoJson | null;
   onSelectNetworkMeasurement?: (measurementId: string) => void;
+  houseClustersGeoJson?: HouseClusterGeoJson | null;
+  houseClusterCount?: number;
+  onSelectHouseCluster?: (featureId: string) => void;
   isPickingLocation?: boolean;
   onPickLocation?: (coords: { latitude: number; longitude: number }) => void;
 }
@@ -99,6 +103,18 @@ const NETWORK_SOURCE_ID = 'fieldi-network-strength';
 const NETWORK_POINTS_LAYER_ID = 'fieldi-network-points';
 const NETWORK_UNMEASURED_LAYER_ID = 'fieldi-network-unmeasured';
 
+const HOUSE_CLUSTERS_SOURCE_ID = 'fieldi-house-clusters';
+const HOUSE_CLUSTERS_SINGLE_LAYER_ID = 'fieldi-house-clusters-single';
+const HOUSE_CLUSTERS_UNGROUPED_LAYER_ID = 'fieldi-house-clusters-ungrouped';
+const HOUSE_CLUSTERS_CIRCLES_LAYER_ID = 'fieldi-house-clusters-circles';
+const HOUSE_CLUSTERS_COUNT_LAYER_ID = 'fieldi-house-clusters-count';
+const ALL_HOUSE_CLUSTER_LAYER_IDS = [
+  HOUSE_CLUSTERS_CIRCLES_LAYER_ID,
+  HOUSE_CLUSTERS_COUNT_LAYER_ID,
+  HOUSE_CLUSTERS_SINGLE_LAYER_ID,
+  HOUSE_CLUSTERS_UNGROUPED_LAYER_ID,
+];
+
 const EMPTY_ROUTES_GEOJSON: SessionRouteGeoJson = {
   type: 'FeatureCollection',
   features: [],
@@ -110,6 +126,11 @@ const EMPTY_PINS_GEOJSON: FieldPinGeoJson = {
 };
 
 const EMPTY_NETWORK_GEOJSON: NetworkStrengthGeoJson = {
+  type: 'FeatureCollection',
+  features: [],
+};
+
+const EMPTY_HOUSE_CLUSTERS_GEOJSON: HouseClusterGeoJson = {
   type: 'FeatureCollection',
   features: [],
 };
@@ -135,6 +156,9 @@ export function MapCanvas({
   onSelectPin,
   networkStrengthGeoJson = null,
   onSelectNetworkMeasurement,
+  houseClustersGeoJson = null,
+  houseClusterCount = 0,
+  onSelectHouseCluster,
   isPickingLocation = false,
   onPickLocation,
 }: MapCanvasProps) {
@@ -160,8 +184,15 @@ export function MapCanvas({
   const networkLayerVisibleRef = useRef<boolean>(
     layerVisibility['network-strength'],
   );
+  const houseClustersGeoJsonRef = useRef<HouseClusterGeoJson>(
+    houseClustersGeoJson ?? EMPTY_HOUSE_CLUSTERS_GEOJSON,
+  );
+  const houseClustersLayerVisibleRef = useRef<boolean>(
+    layerVisibility['house-clusters'],
+  );
   const onSelectPinRef = useRef(onSelectPin);
   const onSelectNetworkRef = useRef(onSelectNetworkMeasurement);
+  const onSelectHouseClusterRef = useRef(onSelectHouseCluster);
   const isPickingLocationRef = useRef(isPickingLocation);
   const onPickLocationRef = useRef(onPickLocation);
   const themeRef = useRef<UiTheme>(theme);
@@ -178,8 +209,12 @@ export function MapCanvas({
   pinsGeoJsonRef.current = pinsGeoJson ?? EMPTY_PINS_GEOJSON;
   networkGeoJsonRef.current = networkStrengthGeoJson ?? EMPTY_NETWORK_GEOJSON;
   networkLayerVisibleRef.current = layerVisibility['network-strength'];
+  houseClustersGeoJsonRef.current =
+    houseClustersGeoJson ?? EMPTY_HOUSE_CLUSTERS_GEOJSON;
+  houseClustersLayerVisibleRef.current = layerVisibility['house-clusters'];
   onSelectPinRef.current = onSelectPin;
   onSelectNetworkRef.current = onSelectNetworkMeasurement;
+  onSelectHouseClusterRef.current = onSelectHouseCluster;
   isPickingLocationRef.current = isPickingLocation;
   onPickLocationRef.current = onPickLocation;
   themeRef.current = theme;
@@ -499,6 +534,136 @@ export function MapCanvas({
     }
   }, []);
 
+  const syncHouseClusterLayers = useCallback((map: MapLibreMap) => {
+    const data = houseClustersGeoJsonRef.current;
+    const isLight = themeRef.current === 'light';
+    const visibility = houseClustersLayerVisibleRef.current ? 'visible' : 'none';
+    const existingSource = map.getSource(HOUSE_CLUSTERS_SOURCE_ID) as
+      | { setData?: (next: HouseClusterGeoJson) => void }
+      | undefined;
+
+    if (existingSource && typeof existingSource.setData === 'function') {
+      existingSource.setData(data);
+    } else {
+      map.addSource(HOUSE_CLUSTERS_SOURCE_ID, {
+        type: 'geojson',
+        data: data as never,
+      });
+    }
+
+    const clusterFill = isLight ? '#1D4ED8' : '#2563EB';
+    const clusterStrokeBase = isLight ? '#FFFFFF' : '#202124';
+    const singleStroke = isLight ? '#1D4ED8' : '#60A5FA';
+    const ungroupedStroke = isLight ? '#B45309' : '#FBBF24';
+
+    // Single eligible P.U. observation outer halo (distinct from clusters; clickable for inspection)
+    if (!map.getLayer(HOUSE_CLUSTERS_SINGLE_LAYER_ID)) {
+      map.addLayer({
+        id: HOUSE_CLUSTERS_SINGLE_LAYER_ID,
+        type: 'circle',
+        source: HOUSE_CLUSTERS_SOURCE_ID,
+        filter: ['==', ['get', 'featureKind'], 'single-observation'],
+        layout: { visibility },
+        paint: {
+          'circle-radius': ['case', ['get', 'isFocused'], 14, 11.5],
+          'circle-color': isLight
+            ? 'rgba(29, 78, 216, 0.14)'
+            : 'rgba(96, 165, 250, 0.18)',
+          'circle-stroke-color': singleStroke,
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 2.8, 1.9],
+          'circle-opacity': 0.95,
+        },
+      });
+    } else {
+      map.setLayoutProperty(HOUSE_CLUSTERS_SINGLE_LAYER_ID, 'visibility', visibility);
+    }
+
+    // Low/unknown-accuracy P.U. observations retained ungrouped (honest amber halo)
+    if (!map.getLayer(HOUSE_CLUSTERS_UNGROUPED_LAYER_ID)) {
+      map.addLayer({
+        id: HOUSE_CLUSTERS_UNGROUPED_LAYER_ID,
+        type: 'circle',
+        source: HOUSE_CLUSTERS_SOURCE_ID,
+        filter: ['==', ['get', 'featureKind'], 'ungrouped-observation'],
+        layout: { visibility },
+        paint: {
+          'circle-radius': ['case', ['get', 'isFocused'], 13.5, 11],
+          'circle-color': isLight
+            ? 'rgba(180, 83, 9, 0.12)'
+            : 'rgba(251, 191, 36, 0.14)',
+          'circle-stroke-color': ungroupedStroke,
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 2.6, 1.8],
+          'circle-opacity': 0.92,
+        },
+      });
+    } else {
+      map.setLayoutProperty(
+        HOUSE_CLUSTERS_UNGROUPED_LAYER_ID,
+        'visibility',
+        visibility,
+      );
+    }
+
+    // Multi-observation cluster circle (2+ P.U. observations within centroid-bounded 20m radius)
+    if (!map.getLayer(HOUSE_CLUSTERS_CIRCLES_LAYER_ID)) {
+      map.addLayer({
+        id: HOUSE_CLUSTERS_CIRCLES_LAYER_ID,
+        type: 'circle',
+        source: HOUSE_CLUSTERS_SOURCE_ID,
+        filter: ['==', ['get', 'featureKind'], 'observation-cluster'],
+        layout: { visibility },
+        paint: {
+          'circle-radius': [
+            'case',
+            ['get', 'isFocused'],
+            ['+', 16, ['min', 8, ['*', 1.4, ['get', 'puObservationCount']]]],
+            ['+', 13, ['min', 7, ['*', 1.1, ['get', 'puObservationCount']]]],
+          ],
+          'circle-color': clusterFill,
+          'circle-stroke-color': [
+            'case',
+            ['get', 'isFocused'],
+            '#FACC15',
+            clusterStrokeBase,
+          ],
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2.2],
+          'circle-opacity': 0.94,
+        },
+      });
+    } else {
+      map.setLayoutProperty(
+        HOUSE_CLUSTERS_CIRCLES_LAYER_ID,
+        'visibility',
+        visibility,
+      );
+    }
+
+    // Cluster marker label: displays strictly P.U. observation count, NEVER estimated P.U. total
+    if (!map.getLayer(HOUSE_CLUSTERS_COUNT_LAYER_ID)) {
+      map.addLayer({
+        id: HOUSE_CLUSTERS_COUNT_LAYER_ID,
+        type: 'symbol',
+        source: HOUSE_CLUSTERS_SOURCE_ID,
+        filter: ['==', ['get', 'featureKind'], 'observation-cluster'],
+        layout: {
+          visibility,
+          'text-field': ['get', 'markerLabel'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 12,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': '#FFFFFF',
+          'text-halo-color': 'rgba(15, 23, 42, 0.35)',
+          'text-halo-width': 0.8,
+        },
+      });
+    } else {
+      map.setLayoutProperty(HOUSE_CLUSTERS_COUNT_LAYER_ID, 'visibility', visibility);
+    }
+  }, []);
+
   // Initialize MapLibre GL JS WebGL engine once
   useEffect(() => {
     const container = containerRef.current;
@@ -590,6 +755,28 @@ export function MapCanvas({
           });
           return;
         }
+
+        if (
+          houseClustersLayerVisibleRef.current &&
+          onSelectHouseClusterRef.current
+        ) {
+          const clusterLayers = [
+            HOUSE_CLUSTERS_CIRCLES_LAYER_ID,
+            HOUSE_CLUSTERS_COUNT_LAYER_ID,
+          ].filter((id) => Boolean(instance.getLayer(id)));
+          if (clusterLayers.length > 0) {
+            const clusterFeatures = instance.queryRenderedFeatures(
+              [event.point.x, event.point.y],
+              { layers: clusterLayers },
+            );
+            const featureId = clusterFeatures?.[0]?.properties?.featureId;
+            if (typeof featureId === 'string' && featureId) {
+              onSelectHouseClusterRef.current(featureId);
+              return;
+            }
+          }
+        }
+
         const activeLayers = ALL_PIN_LAYER_IDS.filter((id) =>
           Boolean(instance.getLayer(id)),
         );
@@ -604,6 +791,28 @@ export function MapCanvas({
             return;
           }
         }
+
+        if (
+          houseClustersLayerVisibleRef.current &&
+          onSelectHouseClusterRef.current
+        ) {
+          const singleOrUngroupedLayers = [
+            HOUSE_CLUSTERS_SINGLE_LAYER_ID,
+            HOUSE_CLUSTERS_UNGROUPED_LAYER_ID,
+          ].filter((id) => Boolean(instance.getLayer(id)));
+          if (singleOrUngroupedLayers.length > 0) {
+            const singleFeatures = instance.queryRenderedFeatures(
+              [event.point.x, event.point.y],
+              { layers: singleOrUngroupedLayers },
+            );
+            const featureId = singleFeatures?.[0]?.properties?.featureId;
+            if (typeof featureId === 'string' && featureId) {
+              onSelectHouseClusterRef.current(featureId);
+              return;
+            }
+          }
+        }
+
         const netLayers = [NETWORK_POINTS_LAYER_ID, NETWORK_UNMEASURED_LAYER_ID].filter(
           (id) => Boolean(instance.getLayer(id)),
         );
@@ -626,16 +835,23 @@ export function MapCanvas({
           canvas.style.cursor = 'crosshair';
           return;
         }
-        const activeLayers = ALL_PIN_LAYER_IDS.filter((id) =>
-          Boolean(instance.getLayer(id)),
-        );
-        if (activeLayers.length === 0) {
+        const interactiveLayers = [
+          ...ALL_PIN_LAYER_IDS,
+          ...(houseClustersLayerVisibleRef.current
+            ? ALL_HOUSE_CLUSTER_LAYER_IDS
+            : []),
+          ...(networkLayerVisibleRef.current
+            ? [NETWORK_POINTS_LAYER_ID, NETWORK_UNMEASURED_LAYER_ID]
+            : []),
+        ].filter((id) => Boolean(instance.getLayer(id)));
+
+        if (interactiveLayers.length === 0) {
           canvas.style.cursor = '';
           return;
         }
         const features = instance.queryRenderedFeatures(
           [event.point.x, event.point.y],
-          { layers: activeLayers },
+          { layers: interactiveLayers },
         );
         canvas.style.cursor = features && features.length > 0 ? 'pointer' : '';
       };
@@ -734,6 +950,7 @@ export function MapCanvas({
         syncRouteLayers(map);
         syncPinLayers(map);
         syncNetworkStrengthLayers(map);
+        syncHouseClusterLayers(map);
         setStatus('ready');
       });
     });
@@ -754,6 +971,7 @@ export function MapCanvas({
     syncRouteLayers,
     syncPinLayers,
     syncNetworkStrengthLayers,
+    syncHouseClusterLayers,
   ]);
 
   // Synchronize 2D/3D & Exploded Mode oblique camera tilt smoothly without resetting center/zoom
@@ -924,6 +1142,13 @@ export function MapCanvas({
     syncNetworkStrengthLayers(map);
   }, [networkStrengthGeoJson, layerVisibility, theme, mapReady, syncNetworkStrengthLayers]);
 
+  // Keep Phase 1 House Clusters synced to MapLibre & layer visibility toggle (Routes & Pins unchanged)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !map.isStyleLoaded()) return;
+    syncHouseClusterLayers(map);
+  }, [houseClustersGeoJson, layerVisibility, theme, mapReady, syncHouseClusterLayers]);
+
   // Keep crosshair cursor updated immediately when entering/exiting location pick mode
   useEffect(() => {
     const map = mapRef.current;
@@ -962,6 +1187,8 @@ export function MapCanvas({
         focusedLayerId={focusedLayerId}
         theme={theme}
         networkMeasurementCount={networkStrengthGeoJson?.features.length ?? 0}
+        houseClusterCount={houseClusterCount}
+        housePuPointCount={houseClustersGeoJson?.features.length ?? 0}
       />
 
       {/* Non-intrusive loading state */}

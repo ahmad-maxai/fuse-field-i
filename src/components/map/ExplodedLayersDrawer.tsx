@@ -11,6 +11,8 @@ export interface ExplodedLayersDrawerProps {
   onToggleLayer: (layerId: ExplodedLayerId) => void;
   focusedLayerId: ExplodedLayerId | null;
   onFocusLayer: (layerId: ExplodedLayerId | null) => void;
+  defaultExpanded?: boolean;
+  layerSublabels?: Partial<Record<ExplodedLayerId, string>>;
 }
 
 export function ExplodedLayersDrawer({
@@ -18,9 +20,15 @@ export function ExplodedLayersDrawer({
   onToggleLayer,
   focusedLayerId,
   onFocusLayer,
+  defaultExpanded,
+  layerSublabels,
 }: ExplodedLayersDrawerProps) {
   const [expanded, setExpanded] = useState(() =>
-    typeof window !== 'undefined' ? window.innerHeight >= 600 : true,
+    defaultExpanded !== undefined
+      ? defaultExpanded
+      : typeof window !== 'undefined'
+        ? window.innerHeight >= 600
+        : true,
   );
 
   useEffect(() => {
@@ -110,7 +118,7 @@ export function ExplodedLayersDrawer({
                     </span>
                   </div>
                   <p className="truncate pl-4 text-[10.5px] text-[var(--clipmax-fg-muted)]">
-                    {layer.emptyState}
+                    {layerSublabels?.[layer.id] ?? layer.emptyState}
                   </p>
                 </button>
 

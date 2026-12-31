@@ -1,4 +1,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type {
+  GpsRouteDecision,
+  GpsValidationState,
+  MovementState,
+  SensorSupportMode,
+} from './gpsPrecisionEngine';
 
 export type NativePermissionValue = 'granted' | 'denied' | 'not-required';
 
@@ -21,6 +27,18 @@ export interface NativeGpsSamplePayload {
   speedMps: number | null;
   headingDegrees: number | null;
   source: 'native-fg-service';
+  provider?: string | null;
+  elapsedRealtimeNanos?: number | null;
+  validationState?: GpsValidationState;
+  rejectionReason?: string | null;
+  movementState?: MovementState;
+  motionConfidence?: number | null;
+  sensorSupport?: SensorSupportMode;
+  smoothedLatitude?: number | null;
+  smoothedLongitude?: number | null;
+  distanceDeltaMeters?: number | null;
+  impliedSpeedMps?: number | null;
+  routeDecision?: GpsRouteDecision;
 }
 
 export interface NativeRecordingStatusPayload {
@@ -46,6 +64,7 @@ export interface NativeServiceState {
   backgroundPermission: NativePermissionValue;
   gpsEnabled: boolean;
   networkMonitoring?: boolean;
+  sensorSupport?: SensorSupportMode;
 }
 
 export interface NativeNetworkPermissions {

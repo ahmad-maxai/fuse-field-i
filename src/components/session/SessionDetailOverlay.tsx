@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Camera,
   Check,
+  ChevronDown,
   HardDrive,
   LocateFixed,
   MapPin,
@@ -104,12 +105,14 @@ export function SessionDetailOverlay({
   const [draftTitle, setDraftTitle] = useState(session.title);
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingTitle, setIsSavingTitle] = useState(false);
+  const [showPrecisionDiagnostics, setShowPrecisionDiagnostics] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setIsEditing(false);
     setDraftTitle(session.title);
     setEditError(null);
+    setShowPrecisionDiagnostics(false);
   }, [session.id, session.title]);
 
   useEffect(() => {
@@ -592,6 +595,93 @@ export function SessionDetailOverlay({
               </p>
             )}
           </div>
+
+          {/* 3c. Collapsible Internal GPS Precision Diagnostics */}
+          {telemetry && telemetry.diagnostics.totalRawFixes > 0 ? (
+            <div className="mt-3.5 border-t border-[var(--clipmax-border-subtle)] pt-3">
+              <button
+                type="button"
+                aria-expanded={showPrecisionDiagnostics}
+                data-testid="session-precision-diagnostics-toggle"
+                onClick={() => setShowPrecisionDiagnostics((prev) => !prev)}
+                className="flex min-h-[34px] w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-[var(--clipmax-fg-muted)] transition-colors hover:text-[var(--clipmax-fg-primary)]"
+              >
+                <span>
+                  GPS Precision Diagnostics ({telemetry.diagnostics.acceptedCount}/
+                  {telemetry.diagnostics.totalRawFixes} accepted)
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                    showPrecisionDiagnostics ? 'rotate-180' : 'rotate-0'
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+              {showPrecisionDiagnostics ? (
+                <div
+                  data-testid="session-precision-diagnostics-panel"
+                  className="mt-2 space-y-2 rounded-xl border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-main)] p-2.5 text-[11px]"
+                >
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono-tabular">
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Accepted: {telemetry.diagnostics.acceptedCount}
+                    </span>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Uncertain: {telemetry.diagnostics.uncertainCount}
+                    </span>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Rejected: {telemetry.diagnostics.rejectedCount}
+                    </span>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Mode: {telemetry.diagnostics.primarySensorSupport}
+                    </span>
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Raw: {formatDistanceMeters(telemetry.diagnostics.rawPathDistanceMeters)}
+                    </span>
+                    <span className="text-[var(--clipmax-fg-primary)]">
+                      Filtered: {formatDistanceMeters(telemetry.diagnostics.filteredRouteDistanceMeters)}
+                    </span>
+                  </div>
+                  {Object.keys(telemetry.diagnostics.rejectionBreakdown).length > 0 ? (
+                    <div className="border-t border-[var(--clipmax-border-subtle)] pt-1.5 text-[10.5px] text-[var(--clipmax-fg-muted)]">
+                      {Object.entries(telemetry.diagnostics.rejectionBreakdown)
+                        .map(([reason, count]) => `${reason}: ${count}`)
+                        .join(' · ')}
+                    </div>
+                  ) : null}
+                  <div className="max-h-[132px] space-y-1 overflow-y-auto border-t border-[var(--clipmax-border-subtle)] pt-1.5 font-mono-tabular text-[10px]">
+                    {telemetry.diagnostics.entries
+                      .slice(-6)
+                      .reverse()
+                      .map((entry) => (
+                        <div
+                          key={`${entry.sampleId ?? entry.index}-${entry.timestamp}`}
+                          className="rounded-lg border border-[var(--clipmax-border-subtle)]/70 px-2 py-1"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[var(--clipmax-fg-primary)]">
+                            <span>
+                              {entry.validationState} · {entry.routeDecision}
+                            </span>
+                            <span>
+                              {entry.accuracyMeters !== null
+                                ? `±${Math.round(entry.accuracyMeters)}m`
+                                : '±?'}
+                            </span>
+                          </div>
+                          <p className="text-[var(--clipmax-fg-muted)]">
+                            Raw {entry.rawLatitude.toFixed(5)}, {entry.rawLongitude.toFixed(5)} → {entry.smoothedLatitude.toFixed(5)}, {entry.smoothedLongitude.toFixed(5)}
+                          </p>
+                          <p className="text-[var(--clipmax-fg-muted)]">
+                            Δ{entry.distanceDeltaMeters.toFixed(1)}m · {entry.impliedSpeedMps.toFixed(1)} m/s · {entry.movementState} ({entry.sensorSupport})
+                            {entry.rejectionReason ? ` · ${entry.rejectionReason}` : ''}
+                          </p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* 4. Honest local persistence & recording mode */}
           <div className="mt-4 flex items-start gap-2.5 border-t border-[var(--clipmax-border-subtle)] pt-4">

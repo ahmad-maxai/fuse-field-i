@@ -12,6 +12,8 @@ export interface ExplodedSpatialStackProps {
   focusedLayerId: ExplodedLayerId | null;
   theme: UiTheme;
   networkMeasurementCount?: number;
+  houseClusterCount?: number;
+  housePuPointCount?: number;
 }
 
 function pointsToPolygonAttr(points: readonly ScreenPoint[]): string {
@@ -25,6 +27,8 @@ export function ExplodedSpatialStack({
   focusedLayerId,
   theme,
   networkMeasurementCount = 0,
+  houseClusterCount = 0,
+  housePuPointCount = 0,
 }: ExplodedSpatialStackProps) {
   if (!explodedOpen || !projectedQuad) {
     return null;
@@ -199,7 +203,11 @@ export function ExplodedSpatialStack({
                 ·{' '}
                 {layer.id === 'network-strength' && networkMeasurementCount > 0
                   ? `${networkMeasurementCount} measured`
-                  : layer.emptyState}
+                  : layer.id === 'house-clusters' && houseClusterCount > 0
+                    ? `${houseClusterCount} ${houseClusterCount === 1 ? 'cluster' : 'clusters'}`
+                    : layer.id === 'house-clusters' && housePuPointCount > 0
+                      ? `${housePuPointCount} ungrouped P.U.`
+                      : layer.emptyState}
               </span>
             ) : null}
           </div>

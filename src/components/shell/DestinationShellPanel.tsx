@@ -6,6 +6,10 @@ import type {
   MapViewMode,
 } from '../../data/mapVisualConfig';
 import type { AnalyticsSecondaryPreviewTarget } from '../../data/analyticsVisualFixtures';
+import type {
+  AnalyticsComputationResult,
+  AnalyticsTimeRange,
+} from '../../services/analyticsEngine';
 import type { FieldPinRecord } from '../../services/fieldPins';
 import type { SessionRecordingStatus } from '../../services/gpsRecording';
 import type { SessionRecord } from '../../services/sessionLifecycle';
@@ -58,7 +62,13 @@ export interface DestinationShellPanelProps {
   onRetrySessionsLoad?: () => void;
   onDismissSessionsError?: () => void;
   analyticsPreviewTarget: AnalyticsSecondaryPreviewTarget | null;
+  analyticsData: AnalyticsComputationResult;
+  analyticsTimeRange: AnalyticsTimeRange;
+  analyticsSessionFilterId: string | 'all';
+  onChangeAnalyticsTimeRange: (range: AnalyticsTimeRange) => void;
+  onChangeAnalyticsSessionFilterId: (sessionId: string | 'all') => void;
   onOpenAnalyticsSecondary: (target: AnalyticsSecondaryPreviewTarget) => void;
+  onOpenSessionAnalytics: (sessionId: string) => void;
   onCloseAnalyticsSecondary: () => void;
   deviceLocation?: DeviceLocationFix | null;
   pins: readonly FieldPinRecord[];
@@ -106,7 +116,13 @@ export function DestinationShellPanel({
   onRetrySessionsLoad,
   onDismissSessionsError,
   analyticsPreviewTarget,
+  analyticsData,
+  analyticsTimeRange,
+  analyticsSessionFilterId,
+  onChangeAnalyticsTimeRange,
+  onChangeAnalyticsSessionFilterId,
   onOpenAnalyticsSecondary,
+  onOpenSessionAnalytics,
   onCloseAnalyticsSecondary,
   deviceLocation = null,
   pins,
@@ -220,7 +236,18 @@ export function DestinationShellPanel({
                     />
                   ) : (
                     <AnalyticsScreen
-                      onOpenSecondaryPlaceholder={onOpenAnalyticsSecondary}
+                      analytics={analyticsData}
+                      allSessions={sessions}
+                      timeRange={analyticsTimeRange}
+                      selectedSessionFilterId={analyticsSessionFilterId}
+                      nowMs={sessionsNowMs}
+                      onChangeTimeRange={onChangeAnalyticsTimeRange}
+                      onChangeSessionFilterId={onChangeAnalyticsSessionFilterId}
+                      onOpenAreaCovered={() =>
+                        onOpenAnalyticsSecondary('area-covered')
+                      }
+                      onOpenPins={() => onOpenAnalyticsSecondary('pins')}
+                      onOpenSessionAnalytics={onOpenSessionAnalytics}
                     />
                   )}
                   <Divider />
