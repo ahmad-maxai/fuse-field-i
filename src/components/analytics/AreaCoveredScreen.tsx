@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   Map as MapLibreMap,
   type ErrorEvent as MapErrorEvent,
@@ -8,28 +15,23 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
   Box,
-  Building2,
   Clock,
   Compass,
   Globe,
   Layers,
   Loader2,
   MapPin,
-  Radio,
   RefreshCw,
-  Route as RouteIcon,
-  Shield,
   X,
 } from 'lucide-react';
 import {
   AREA_COVERED_MAP_STYLES,
   type AreaCoveredMapStyleId,
-  type AreaCoveredOverlayId,
 } from '../../data/analyticsVisualFixtures';
 import {
   DEFAULT_MAP_CAMERA,
+  INITIAL_EXPLODED_LAYER_VISIBILITY,
   type ExplodedLayerId,
-  type MapStyleId,
 } from '../../data/mapVisualConfig';
 import {
   formatAnalyticsDistance,
@@ -42,6 +44,10 @@ import {
   type FieldPinGeoJson,
   type FieldPinRecord,
 } from '../../services/fieldPins';
+import {
+  inspectGeographicLocation,
+  type GeographicInspectionResult,
+} from '../../services/geographicInspection';
 import type { SessionRouteGeoJson } from '../../services/gpsRecording';
 import {
   buildHouseClustersGeoJson,
@@ -49,19 +55,20 @@ import {
   type HouseClusterGeoJson,
 } from '../../services/houseClusters';
 import type { DeviceLocationFix } from '../../services/locationService';
-import { resolveMapStyleSpec } from '../../services/mapProvider';
+import { resolveAreaCoveredMapStyleSpec } from '../../services/mapProvider';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
 import {
   projectGeoQuadFromMap,
   resolveReferenceGeoBounds,
   type ProjectedGeoQuad,
+  type ScreenPoint,
   type SpatialGeoBounds,
   type Wgs84MapProjector,
 } from '../../services/spatialLayers';
 import { readStoredUiTheme, type UiTheme } from '../../theme/tokens';
-import { ExplodedLayersDrawer } from '../map/ExplodedLayersDrawer';
 import { FloatingSurface } from '../ui';
 import { AreaCoveredExplodedStack } from './AreaCoveredExplodedStack';
+import { ExplodedInspectionOverlay } from './ExplodedInspectionOverlay';
 
 const BUNDLED_SATELLITE_BASE = '/assets/map/satellite-base.jpg';
 
@@ -93,17 +100,7 @@ const AC_PINS_QUICK_CAPTURE_LAYER_ID = 'ac-pins-quick-capture';
 
 type LiveMapState = 'loading' | 'ready' | 'fallback';
 
-function mapAreaStyleToProviderStyle(id: AreaCoveredMapStyleId): MapStyleId {
-  if (id === 'street') return 'street';
-  if (id === 'terrain') return 'heat';
-  return 'satellite';
-}
-
-export type AreaCoveredActiveToolbar =
-  | 'none'
-  | 'mapAppearance'
-  | 'layers'
-  | 'view';
+export type AreaCoveredActiveToolbar = 'none' | 'mapAppearance' | 'view';
 
 export interface AreaCoveredScreenProps {
   onBack: () => void;
@@ -119,10 +116,18 @@ const CONTROL_RAIL_WIDTH = 48;
 const GUTTER_WIDTH = 8;
 const SQUIRCLE_RADIUS = 18;
 const TAB_RADIUS = 22;
+const LONG_PRESS_DURATION_MS = 450;
+const LONG_PRESS_MOVE_TOLERANCE_PX = 8;
 
 type SelectedAreaSelection =
   | { kind: 'pin'; pin: FieldPinRecord }
   | { kind: 'cluster'; featureId: string; label: string; sublabel: string };
+
+interface InspectionTargetCoords {
+  latitude: number;
+  longitude: number;
+  locationName: string | null;
+}
 
 function buildTraySvgPath(
   W: number,
@@ -133,26 +138,6 @@ function buildTraySvgPath(
   const Xc = W - CONTROL_RAIL_WIDTH / 2;
   const Rb = SQUIRCLE_RADIUS;
   const Rt = TAB_RADIUS;
-
-  if (anchor === 'layers') {
-    return [
-      `M 0,${Rb}`,
-      `A ${Rb},${Rb} 0 0 1 ${Rb},0`,
-      `L ${Wleft - Rb},0`,
-      `A ${Rb},${Rb} 0 0 1 ${Wleft},${Rb}`,
-      `L ${Wleft},44`,
-      `Q ${Wleft},52 ${Wleft + 6},52`,
-      `L ${Xc},52`,
-      `A ${Rt},${Rt} 0 0 1 ${Xc},96`,
-      `L ${Wleft + 6},96`,
-      `Q ${Wleft},96 ${Wleft},104`,
-      `L ${Wleft},${H - Rb}`,
-      `A ${Rb},${Rb} 0 0 1 ${Wleft - Rb},${H}`,
-      `L ${Rb},${H}`,
-      `A ${Rb},${Rb} 0 0 1 0,${H - Rb}`,
-      'Z',
-    ].join(' ');
-  }
 
   if (anchor === 'mapAppearance') {
     return [
@@ -193,13 +178,13 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
         className="h-6 w-7 shrink-0 rounded-[6px] border border-black/15"
         aria-hidden="true"
       >
-        <rect width="28" height="24" fill="#5D6F52" />
+        <rect width="28" height="24" fill="#465A43" />
         <path
           d="M0 15 C8 11, 16 19, 28 12 L28 24 L0 24 Z"
-          fill="#8C836E"
+          fill="#6C6A54"
         />
-        <path d="M0 8 L28 18" stroke="#CFC8B7" strokeWidth="1.8" />
-        <path d="M16 0 L10 24" stroke="#C4BDAE" strokeWidth="1.4" />
+        <path d="M0 8 L28 18" stroke="#D5D2C7" strokeWidth="1.6" />
+        <path d="M16 0 L10 24" stroke="#B7B3A4" strokeWidth="1.3" />
       </svg>
     );
   }
@@ -210,23 +195,23 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
         className="h-6 w-7 shrink-0 rounded-[6px] border border-black/15"
         aria-hidden="true"
       >
-        <rect width="28" height="24" fill="#8E8D86" />
+        <rect width="28" height="24" fill="#C9C5B5" />
         <path
-          d="M0 14 Q9 7, 18 13 T28 9"
+          d="M0 17 Q7 10, 15 15 T28 11"
           fill="none"
-          stroke="#B7B5AC"
+          stroke="#6A6A58"
           strokeWidth="1.5"
         />
         <path
-          d="M0 19 Q10 12, 19 17 T28 14"
+          d="M0 21 Q9 14, 18 18 T28 15"
           fill="none"
-          stroke="#D2D0C8"
-          strokeWidth="1.4"
+          stroke="#4F4F40"
+          strokeWidth="1.3"
         />
         <path
-          d="M0 8 Q11 2, 20 7 T28 4"
+          d="M0 9 Q10 3, 19 8 T28 5"
           fill="none"
-          stroke="#6E6D66"
+          stroke="#8D8B78"
           strokeWidth="1.2"
         />
       </svg>
@@ -239,10 +224,11 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
         className="h-6 w-7 shrink-0 rounded-[6px] border border-black/15"
         aria-hidden="true"
       >
-        <rect width="28" height="24" fill="#BFC7C4" />
-        <path d="M0 6 L28 17" stroke="#5F6B68" strokeWidth="1.6" />
-        <path d="M14 0 L14 24" stroke="#4D5754" strokeWidth="1.8" />
-        <path d="M0 18 L28 8" stroke="#7A8683" strokeWidth="1.2" />
+        <rect width="28" height="24" fill="#F2F1EC" />
+        <rect x="3" y="3" width="8" height="6" rx="1" fill="#D5DEC8" />
+        <path d="M0 12 L28 12" stroke="#D9A85B" strokeWidth="2.2" />
+        <path d="M14 0 L14 24" stroke="#8C949A" strokeWidth="1.6" />
+        <path d="M0 19 L28 6" stroke="#B6BDC2" strokeWidth="1.2" />
       </svg>
     );
   }
@@ -252,12 +238,45 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
       className="h-6 w-7 shrink-0 rounded-[6px] border border-white/15"
       aria-hidden="true"
     >
-      <rect width="28" height="24" fill="#2A2D31" />
+      <rect width="28" height="24" fill="#23262B" />
       <path d="M0 8 L28 18" stroke="#4D5156" strokeWidth="1.6" />
       <path d="M12 0 L16 24" stroke="#5F6368" strokeWidth="1.8" />
       <path d="M0 18 L28 6" stroke="#3C4043" strokeWidth="1.2" />
     </svg>
   );
+}
+
+function queryTileLocationName(
+  map: MapLibreMap,
+  point: [number, number],
+): string | null {
+  try {
+    const bbox: [[number, number], [number, number]] = [
+      [point[0] - 14, point[1] - 14],
+      [point[0] + 14, point[1] + 14],
+    ];
+    const features = map.queryRenderedFeatures(bbox);
+    for (const feature of features) {
+      const sourceLayer =
+        typeof feature.sourceLayer === 'string' ? feature.sourceLayer : '';
+      if (
+        sourceLayer !== 'place' &&
+        sourceLayer !== 'transportation_name' &&
+        sourceLayer !== 'poi' &&
+        sourceLayer !== 'water_name'
+      ) {
+        continue;
+      }
+      const props = feature.properties as Record<string, unknown> | undefined;
+      const nameCandidate = props?.['name:en'] ?? props?.name;
+      if (typeof nameCandidate === 'string' && nameCandidate.trim().length > 0) {
+        return nameCandidate.trim();
+      }
+    }
+  } catch {
+    // Ignore tile query failures gracefully
+  }
+  return null;
 }
 
 export function AreaCoveredScreen({
@@ -274,38 +293,38 @@ export function AreaCoveredScreen({
   const [activeToolbar, setActiveToolbar] =
     useState<AreaCoveredActiveToolbar>('none');
   const [mapStyle, setMapStyle] = useState<AreaCoveredMapStyleId>('default');
-  const [overlayVisibility, setOverlayVisibility] = useState<
-    Record<AreaCoveredOverlayId, boolean>
-  >({
-    routes: true,
-    recordedPins: true,
-    networkStrength: false,
-    houseClusters: false,
-    coverageAreas: true,
-  });
-  const [baseMapVisible, setBaseMapVisible] = useState(true);
-  const [usersPerNeighbourhoodVisible, setUsersPerNeighbourhoodVisible] =
-    useState(true);
-  const [focusedLayerId, setFocusedLayerId] = useState<ExplodedLayerId | null>(
+  const [styleErrorMessage, setStyleErrorMessage] = useState<string | null>(
     null,
   );
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+
+  // Exploded Mode state (CTA 2 direct entry)
   const [explodedMode, setExplodedMode] = useState(false);
+  const [pulledLayerId, setPulledLayerId] = useState<ExplodedLayerId | null>(
+    null,
+  );
+  const [explodedLayerVisibility, setExplodedLayerVisibility] = useState<
+    Record<ExplodedLayerId, boolean>
+  >(() => ({ ...INITIAL_EXPLODED_LAYER_VISIBILITY }));
+  const [focusedLayerId, setFocusedLayerId] = useState<ExplodedLayerId | null>(
+    null,
+  );
+
+  // Geographic long-press inspection state
+  const [inspectionTarget, setInspectionTarget] =
+    useState<InspectionTargetCoords | null>(null);
+  const [inspectedScreenPoint, setInspectedScreenPoint] =
+    useState<ScreenPoint | null>(null);
+  const [currentZoom, setCurrentZoom] = useState(15);
+
   const [selectedFeature, setSelectedFeature] =
     useState<SelectedAreaSelection | null>(null);
 
-  const explodedLayerVisibility: Record<ExplodedLayerId, boolean> = useMemo(
-    () => ({
-      'base-map': baseMapVisible,
-      'users-per-neighbourhood': usersPerNeighbourhoodVisible,
-      routes: overlayVisibility.routes,
-      'network-strength': overlayVisibility.networkStrength,
-      'house-clusters': overlayVisibility.houseClusters,
-    }),
-    [baseMapVisible, usersPerNeighbourhoodVisible, overlayVisibility],
-  );
-
-  const effectiveBaseMapVisible = explodedMode ? baseMapVisible : true;
+  const effectiveBaseMapVisible = explodedMode
+    ? pulledLayerId !== null
+      ? true
+      : explodedLayerVisibility['base-map']
+    : true;
 
   const selectedPinId =
     selectedFeature?.kind === 'pin' ? selectedFeature.pin.id : null;
@@ -326,11 +345,13 @@ export function AreaCoveredScreen({
     [analytics.houseClustersResult, selectedClusterFeatureId],
   );
 
+  const mapRegionRef = useRef<HTMLDivElement | null>(null);
   const mapHostRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
   const boundsRef = useRef<SpatialGeoBounds | null>(null);
   const styleSigRef = useRef('');
   const hasFittedInitialBoundsRef = useRef(false);
+  const activeStyleRequestRef = useRef(0);
   const [mapReady, setMapReady] = useState(false);
   const [liveMapState, setLiveMapState] = useState<LiveMapState>('loading');
   const [fallbackImageFailed, setFallbackImageFailed] = useState(false);
@@ -338,6 +359,15 @@ export function AreaCoveredScreen({
   const [projectedQuad, setProjectedQuad] = useState<ProjectedGeoQuad | null>(
     null,
   );
+
+  // Long-press pointer tracking refs
+  const activePointersRef = useRef<Set<number>>(new Set());
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
 
   const coverageRef = useRef<VisitedAreaCellGeoJson>(
     analytics.coverageCellsGeoJson,
@@ -348,20 +378,26 @@ export function AreaCoveredScreen({
   );
   const clustersRef = useRef<HouseClusterGeoJson>(interactiveClustersGeoJson);
   const pinsRef = useRef<FieldPinGeoJson>(interactivePinsGeoJson);
-  const visibilityRef = useRef(overlayVisibility);
   const explodedModeRef = useRef(explodedMode);
+  const pulledLayerIdRef = useRef(pulledLayerId);
   const themeRef = useRef<UiTheme>(activeTheme);
   const analyticsRef = useRef(analytics);
+  const inspectionTargetRef = useRef<InspectionTargetCoords | null>(
+    inspectionTarget,
+  );
+  const mapStyleRef = useRef<AreaCoveredMapStyleId>(mapStyle);
 
   coverageRef.current = analytics.coverageCellsGeoJson;
   routesRef.current = analytics.filteredRoutesGeoJson;
   networkRef.current = analytics.filteredNetworkGeoJson;
   clustersRef.current = interactiveClustersGeoJson;
   pinsRef.current = interactivePinsGeoJson;
-  visibilityRef.current = overlayVisibility;
   explodedModeRef.current = explodedMode;
+  pulledLayerIdRef.current = pulledLayerId;
   themeRef.current = activeTheme;
   analyticsRef.current = analytics;
+  inspectionTargetRef.current = inspectionTarget;
+  mapStyleRef.current = mapStyle;
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(336);
@@ -389,6 +425,14 @@ export function AreaCoveredScreen({
     180,
   );
 
+  const cancelPendingLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  }, []);
+
   const selectClusterByFeatureId = useCallback((featureId: string) => {
     const clusterItem = findInspectableHouseClusterItem(
       analyticsRef.current.houseClustersResult,
@@ -415,6 +459,7 @@ export function AreaCoveredScreen({
   const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
     const center = map.getCenter();
     const zoom = map.getZoom();
+    setCurrentZoom(zoom);
     const nextBounds = resolveReferenceGeoBounds(
       center.lng,
       center.lat,
@@ -423,7 +468,26 @@ export function AreaCoveredScreen({
     );
     boundsRef.current = nextBounds;
     setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+
+    const target = inspectionTargetRef.current;
+    if (target) {
+      const pt = map.project([target.longitude, target.latitude]);
+      setInspectedScreenPoint({ x: pt.x, y: pt.y });
+    }
   }, []);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !inspectionTarget) {
+      setInspectedScreenPoint(null);
+      return;
+    }
+    const pt = map.project([
+      inspectionTarget.longitude,
+      inspectionTarget.latitude,
+    ]);
+    setInspectedScreenPoint({ x: pt.x, y: pt.y });
+  }, [inspectionTarget]);
 
   const mapProjector: Wgs84MapProjector | null = useMemo(() => {
     if (!mapReady || !projectedQuad || !mapInstanceRef.current) return null;
@@ -438,11 +502,18 @@ export function AreaCoveredScreen({
 
   const syncAllMapLayers = useCallback((map: MapLibreMap) => {
     const isLight = themeRef.current === 'light';
-    const vis = visibilityRef.current;
-    const isExploded = explodedModeRef.current;
+    const inExploded = explodedModeRef.current;
+    const pulled = pulledLayerIdRef.current;
+
+    // Layer visibility matrix across ordinary Area Covered, Exploded Stack, and Pulled-Out Layer
+    const showCoverage = !inExploded;
+    const showRoutes = !inExploded || pulled === 'routes';
+    const showNetwork = !inExploded || pulled === 'network-strength';
+    const showClusters = !inExploded || pulled === 'house-clusters';
+    const showPins = !inExploded;
 
     // 1. Coverage Polygons (real 200m visited WGS84 cells)
-    const covVis = vis.coverageAreas ? 'visible' : 'none';
+    const covVis = showCoverage ? 'visible' : 'none';
     const covSource = map.getSource(AC_COVERAGE_SOURCE_ID) as
       | { setData?: (d: VisitedAreaCellGeoJson) => void }
       | undefined;
@@ -463,16 +534,11 @@ export function AreaCoveredScreen({
         layout: { visibility: covVis },
         paint: {
           'fill-color': isLight ? '#202124' : '#E8EAED',
-          'fill-opacity': isExploded ? 0.08 : isLight ? 0.14 : 0.16,
+          'fill-opacity': isLight ? 0.14 : 0.16,
         },
       });
     } else {
       map.setLayoutProperty(AC_COVERAGE_FILL_LAYER_ID, 'visibility', covVis);
-      map.setPaintProperty(
-        AC_COVERAGE_FILL_LAYER_ID,
-        'fill-opacity',
-        isExploded ? 0.08 : isLight ? 0.14 : 0.16,
-      );
     }
 
     if (!map.getLayer(AC_COVERAGE_OUTLINE_LAYER_ID)) {
@@ -485,20 +551,15 @@ export function AreaCoveredScreen({
           'line-color': isLight ? '#202124' : '#E8EAED',
           'line-width': 1.2,
           'line-dasharray': [2, 2],
-          'line-opacity': isExploded ? 0.25 : 0.55,
+          'line-opacity': 0.55,
         },
       });
     } else {
       map.setLayoutProperty(AC_COVERAGE_OUTLINE_LAYER_ID, 'visibility', covVis);
-      map.setPaintProperty(
-        AC_COVERAGE_OUTLINE_LAYER_ID,
-        'line-opacity',
-        isExploded ? 0.25 : 0.55,
-      );
     }
 
-    // 2. GPS Routes (rendered flat only when NOT in Exploded Mode to avoid double-drawing under elevated routes plane)
-    const routeVis = !isExploded && vis.routes ? 'visible' : 'none';
+    // 2. GPS Routes
+    const routeVis = showRoutes ? 'visible' : 'none';
     const routesSource = map.getSource(AC_ROUTES_SOURCE_ID) as
       | { setData?: (d: SessionRouteGeoJson) => void }
       | undefined;
@@ -511,11 +572,17 @@ export function AreaCoveredScreen({
       });
     }
 
-    const activeColor = isLight ? '#202124' : '#E8EAED';
-    const completedColor = isLight ? '#5F6368' : '#9AA0A6';
-    const casingColor = isLight
-      ? 'rgba(255,255,255,0.78)'
-      : 'rgba(32,33,36,0.85)';
+    const activeColor = inExploded ? '#E8EAED' : isLight ? '#202124' : '#E8EAED';
+    const completedColor = inExploded
+      ? '#C2C7CE'
+      : isLight
+        ? '#5F6368'
+        : '#9AA0A6';
+    const casingColor = inExploded
+      ? 'rgba(32,33,36,0.92)'
+      : isLight
+        ? 'rgba(255,255,255,0.78)'
+        : 'rgba(32,33,36,0.85)';
 
     if (!map.getLayer(AC_ROUTES_CASING_LAYER_ID)) {
       map.addLayer({
@@ -530,8 +597,8 @@ export function AreaCoveredScreen({
         },
         paint: {
           'line-color': casingColor,
-          'line-width': ['case', ['get', 'isFocused'], 7, 5],
-          'line-opacity': 0.85,
+          'line-width': ['case', ['get', 'isFocused'], 7, 5.5],
+          'line-opacity': 0.88,
         },
       });
     } else {
@@ -556,8 +623,8 @@ export function AreaCoveredScreen({
         },
         paint: {
           'line-color': completedColor,
-          'line-width': ['case', ['get', 'isFocused'], 4.2, 3],
-          'line-opacity': 0.92,
+          'line-width': ['case', ['get', 'isFocused'], 4.2, 3.2],
+          'line-opacity': 0.94,
         },
       });
     } else {
@@ -632,7 +699,7 @@ export function AreaCoveredScreen({
         filter: ['==', ['geometry-type'], 'Point'],
         layout: { visibility: routeVis },
         paint: {
-          'circle-radius': 4.5,
+          'circle-radius': 4.8,
           'circle-color': activeColor,
           'circle-stroke-color': casingColor,
           'circle-stroke-width': 2,
@@ -642,8 +709,8 @@ export function AreaCoveredScreen({
       map.setLayoutProperty(AC_ROUTES_POINTS_LAYER_ID, 'visibility', routeVis);
     }
 
-    // 3. Network Strength Measurements (flat only when NOT in Exploded Mode)
-    const netVis = !isExploded && vis.networkStrength ? 'visible' : 'none';
+    // 3. Network Strength Measurements
+    const netVis = showNetwork ? 'visible' : 'none';
     const netSource = map.getSource(AC_NETWORK_SOURCE_ID) as
       | { setData?: (d: NetworkStrengthGeoJson) => void }
       | undefined;
@@ -656,8 +723,12 @@ export function AreaCoveredScreen({
       });
     }
 
-    const netStroke = isLight ? '#FFFFFF' : '#202124';
-    const unmeasuredStroke = isLight ? '#5F6368' : '#9AA0A6';
+    const netStroke = inExploded ? '#202124' : isLight ? '#FFFFFF' : '#202124';
+    const unmeasuredStroke = inExploded
+      ? '#9AA0A6'
+      : isLight
+        ? '#5F6368'
+        : '#9AA0A6';
 
     if (!map.getLayer(AC_NETWORK_POINTS_LAYER_ID)) {
       map.addLayer({
@@ -667,7 +738,7 @@ export function AreaCoveredScreen({
         filter: ['!=', ['get', 'signalTier'], 'unmeasured'],
         layout: { visibility: netVis },
         paint: {
-          'circle-radius': 6,
+          'circle-radius': inExploded ? 7.5 : 6,
           'circle-color': [
             'match',
             ['get', 'signalTier'],
@@ -683,7 +754,7 @@ export function AreaCoveredScreen({
           ],
           'circle-stroke-color': netStroke,
           'circle-stroke-width': 1.8,
-          'circle-opacity': 0.92,
+          'circle-opacity': 0.94,
         },
       });
     } else {
@@ -698,7 +769,7 @@ export function AreaCoveredScreen({
         filter: ['==', ['get', 'signalTier'], 'unmeasured'],
         layout: { visibility: netVis },
         paint: {
-          'circle-radius': 4.5,
+          'circle-radius': 5,
           'circle-color': 'rgba(0,0,0,0)',
           'circle-stroke-color': unmeasuredStroke,
           'circle-stroke-width': 1.6,
@@ -713,8 +784,8 @@ export function AreaCoveredScreen({
       );
     }
 
-    // 4. House Clusters (P.U. observation counts only — neutral FIELD-I palette, flat only when NOT in Exploded Mode)
-    const clusterVis = !isExploded && vis.houseClusters ? 'visible' : 'none';
+    // 4. House Clusters (P.U. observation counts only — neutral FIELD-I palette)
+    const clusterVis = showClusters ? 'visible' : 'none';
     const clusterSource = map.getSource(AC_CLUSTERS_SOURCE_ID) as
       | { setData?: (d: HouseClusterGeoJson) => void }
       | undefined;
@@ -727,17 +798,29 @@ export function AreaCoveredScreen({
       });
     }
 
-    const clusterFill = isLight ? '#202124' : '#3C4043';
-    const clusterStrokeBase = isLight ? '#FFFFFF' : '#E8EAED';
-    const singleFill = isLight
-      ? 'rgba(32, 33, 36, 0.12)'
-      : 'rgba(232, 234, 237, 0.16)';
-    const singleStroke = isLight ? '#3C4043' : '#E8EAED';
-    const ungroupedFill = isLight
-      ? 'rgba(95, 99, 104, 0.12)'
-      : 'rgba(154, 160, 166, 0.16)';
-    const ungroupedStroke = isLight ? '#5F6368' : '#9AA0A6';
-    const focusBorder = isLight ? '#202124' : '#FFFFFF';
+    const clusterFill = inExploded ? '#3C4043' : isLight ? '#202124' : '#3C4043';
+    const clusterStrokeBase = inExploded
+      ? '#E8EAED'
+      : isLight
+        ? '#FFFFFF'
+        : '#E8EAED';
+    const singleFill = inExploded
+      ? 'rgba(232, 234, 237, 0.18)'
+      : isLight
+        ? 'rgba(32, 33, 36, 0.12)'
+        : 'rgba(232, 234, 237, 0.16)';
+    const singleStroke = inExploded ? '#E8EAED' : isLight ? '#3C4043' : '#E8EAED';
+    const ungroupedFill = inExploded
+      ? 'rgba(154, 160, 166, 0.18)'
+      : isLight
+        ? 'rgba(95, 99, 104, 0.12)'
+        : 'rgba(154, 160, 166, 0.16)';
+    const ungroupedStroke = inExploded
+      ? '#9AA0A6'
+      : isLight
+        ? '#5F6368'
+        : '#9AA0A6';
+    const focusBorder = isLight && !inExploded ? '#202124' : '#FFFFFF';
 
     if (!map.getLayer(AC_CLUSTERS_SINGLE_LAYER_ID)) {
       map.addLayer({
@@ -846,8 +929,8 @@ export function AreaCoveredScreen({
       );
     }
 
-    // 5. Recorded Pins (dimmed on ground during Exploded Mode so elevated layers stay primary)
-    const pinsVis = vis.recordedPins ? 'visible' : 'none';
+    // 5. Recorded Pins (Area Covered view)
+    const pinsVis = showPins ? 'visible' : 'none';
     const pinsSource = map.getSource(AC_PINS_SOURCE_ID) as
       | { setData?: (d: FieldPinGeoJson) => void }
       | undefined;
@@ -864,7 +947,6 @@ export function AreaCoveredScreen({
     const bg = isLight ? '#FFFFFF' : '#202124';
     const obsFill = isLight ? '#3C4043' : '#9AA0A6';
     const qcFill = isLight ? '#202124' : '#E8EAED';
-    const pinOpacity = isExploded ? 0.35 : 1;
 
     if (!map.getLayer(AC_PINS_WAYPOINT_LAYER_ID)) {
       map.addLayer({
@@ -878,18 +960,10 @@ export function AreaCoveredScreen({
           'circle-color': bg,
           'circle-stroke-color': fg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
-          'circle-opacity': pinOpacity,
-          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
       map.setLayoutProperty(AC_PINS_WAYPOINT_LAYER_ID, 'visibility', pinsVis);
-      map.setPaintProperty(AC_PINS_WAYPOINT_LAYER_ID, 'circle-opacity', pinOpacity);
-      map.setPaintProperty(
-        AC_PINS_WAYPOINT_LAYER_ID,
-        'circle-stroke-opacity',
-        pinOpacity,
-      );
     }
 
     if (!map.getLayer(AC_PINS_OBSERVATION_LAYER_ID)) {
@@ -904,8 +978,6 @@ export function AreaCoveredScreen({
           'circle-color': obsFill,
           'circle-stroke-color': bg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2],
-          'circle-opacity': pinOpacity,
-          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
@@ -913,16 +985,6 @@ export function AreaCoveredScreen({
         AC_PINS_OBSERVATION_LAYER_ID,
         'visibility',
         pinsVis,
-      );
-      map.setPaintProperty(
-        AC_PINS_OBSERVATION_LAYER_ID,
-        'circle-opacity',
-        pinOpacity,
-      );
-      map.setPaintProperty(
-        AC_PINS_OBSERVATION_LAYER_ID,
-        'circle-stroke-opacity',
-        pinOpacity,
       );
     }
 
@@ -938,8 +1000,6 @@ export function AreaCoveredScreen({
           'circle-color': qcFill,
           'circle-stroke-color': bg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
-          'circle-opacity': pinOpacity,
-          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
@@ -947,16 +1007,6 @@ export function AreaCoveredScreen({
         AC_PINS_QUICK_CAPTURE_LAYER_ID,
         'visibility',
         pinsVis,
-      );
-      map.setPaintProperty(
-        AC_PINS_QUICK_CAPTURE_LAYER_ID,
-        'circle-opacity',
-        pinOpacity,
-      );
-      map.setPaintProperty(
-        AC_PINS_QUICK_CAPTURE_LAYER_ID,
-        'circle-stroke-opacity',
-        pinOpacity,
       );
     }
   }, []);
@@ -1017,6 +1067,7 @@ export function AreaCoveredScreen({
     styleSigRef.current = '';
     hasFittedInitialBoundsRef.current = false;
     setLiveMapState('loading');
+    setStyleErrorMessage(null);
 
     const initialCenter: [number, number] = deviceLocation
       ? [deviceLocation.longitude, deviceLocation.latitude]
@@ -1061,6 +1112,10 @@ export function AreaCoveredScreen({
         syncProjectedGeometry(instance);
       };
 
+      const handleMoveStart = () => {
+        cancelPendingLongPress();
+      };
+
       const handleIdle = () => {
         if (disposed) return;
         setLiveMapState((prev) => (prev === 'fallback' ? prev : 'ready'));
@@ -1076,6 +1131,9 @@ export function AreaCoveredScreen({
           msg.includes('403') ||
           msg.includes('WebGL')
         ) {
+          setStyleErrorMessage(
+            `Unable to load "${mapStyleRef.current}" map style (${msg || 'network error'}).`,
+          );
           setLiveMapState('fallback');
         }
       };
@@ -1084,8 +1142,12 @@ export function AreaCoveredScreen({
         if (disposed || !instance) return;
         setActiveToolbar('none');
 
+        if (explodedModeRef.current && pulledLayerIdRef.current === null) {
+          return;
+        }
+
         const queryLayers: string[] = [];
-        if (visibilityRef.current.recordedPins) {
+        if (!explodedModeRef.current) {
           if (instance.getLayer(AC_PINS_QUICK_CAPTURE_LAYER_ID)) {
             queryLayers.push(AC_PINS_QUICK_CAPTURE_LAYER_ID);
           }
@@ -1096,7 +1158,7 @@ export function AreaCoveredScreen({
             queryLayers.push(AC_PINS_WAYPOINT_LAYER_ID);
           }
         }
-        if (!explodedModeRef.current && visibilityRef.current.houseClusters) {
+        if (!explodedModeRef.current || pulledLayerIdRef.current === 'house-clusters') {
           if (instance.getLayer(AC_CLUSTERS_CIRCLES_LAYER_ID)) {
             queryLayers.push(AC_CLUSTERS_CIRCLES_LAYER_ID);
           }
@@ -1145,6 +1207,8 @@ export function AreaCoveredScreen({
       instance.on('load', handleLoad);
       instance.on('move', handleMoveOrResize);
       instance.on('resize', handleMoveOrResize);
+      instance.on('movestart', handleMoveStart);
+      instance.on('zoomstart', handleMoveStart);
       instance.on('idle', handleIdle);
       instance.on('error', handleError);
       instance.on('click', handleInteractiveClick);
@@ -1152,6 +1216,9 @@ export function AreaCoveredScreen({
       syncProjectedGeometry(instance);
     } catch {
       if (!disposed) {
+        setStyleErrorMessage(
+          `Unable to initialize "${mapStyleRef.current}" map renderer.`,
+        );
         setLiveMapState('fallback');
       }
     }
@@ -1165,6 +1232,7 @@ export function AreaCoveredScreen({
     return () => {
       disposed = true;
       window.clearTimeout(timeoutId);
+      cancelPendingLongPress();
       mapInstanceRef.current = null;
       setMapReady(false);
       instance?.remove();
@@ -1172,24 +1240,33 @@ export function AreaCoveredScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryNonce]);
 
-  // Apply MapLibre styles cleanly and re-attach all live vector layers
+  // Apply genuine Area Covered map styles (`default`, `street`, `terrain`, `satellite`) preserving camera & overlays
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
 
     let cancelled = false;
-    const providerStyle = mapAreaStyleToProviderStyle(mapStyle);
-    const sig = `${providerStyle}:${activeTheme}:${viewMode}:${effectiveBaseMapVisible}:${retryNonce}`;
+    const styleTheme: UiTheme = explodedMode ? 'dark' : activeTheme;
+    const sig = `${mapStyle}:${styleTheme}:${viewMode}:${effectiveBaseMapVisible}:${retryNonce}`;
     if (styleSigRef.current === sig) return;
 
-    resolveMapStyleSpec({
-      styleId: providerStyle,
-      theme: activeTheme,
+    const reqId = ++activeStyleRequestRef.current;
+    setStyleErrorMessage(null);
+    setLiveMapState((prev) => (prev === 'fallback' ? 'loading' : prev));
+
+    resolveAreaCoveredMapStyleSpec({
+      styleId: mapStyle,
+      theme: styleTheme,
       viewMode,
       baseMapVisible: effectiveBaseMapVisible,
     }).then((result) => {
-      if (cancelled || !mapInstanceRef.current) return;
+      if (cancelled || !mapInstanceRef.current || reqId !== activeStyleRequestRef.current) {
+        return;
+      }
       if (!result.ready) {
+        setStyleErrorMessage(
+          result.message || `Unable to load "${mapStyle}" map style.`,
+        );
         setLiveMapState('fallback');
         return;
       }
@@ -1202,13 +1279,16 @@ export function AreaCoveredScreen({
       styleSigRef.current = sig;
       map.setStyle(result.style, { diff: false });
       map.once('style.load', () => {
-        if (cancelled || !mapInstanceRef.current) return;
+        if (cancelled || !mapInstanceRef.current || reqId !== activeStyleRequestRef.current) {
+          return;
+        }
         map.jumpTo({ center, zoom, bearing, pitch });
         syncAllMapLayers(map);
         if (!hasFittedInitialBoundsRef.current) {
           fitMapToCoverageBounds(map, true);
         }
         syncProjectedGeometry(map);
+        setStyleErrorMessage(null);
         setLiveMapState('ready');
       });
     });
@@ -1219,6 +1299,7 @@ export function AreaCoveredScreen({
   }, [
     mapStyle,
     activeTheme,
+    explodedMode,
     viewMode,
     effectiveBaseMapVisible,
     mapReady,
@@ -1228,7 +1309,7 @@ export function AreaCoveredScreen({
     syncProjectedGeometry,
   ]);
 
-  // Keep live GeoJSON data and visibility synchronized when data or toggles change
+  // Keep live GeoJSON data and layer visibility synchronized across Area Covered and Exploded modes
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady || !map.isStyleLoaded()) return;
@@ -1239,92 +1320,178 @@ export function AreaCoveredScreen({
     syncAllMapLayers,
     syncProjectedGeometry,
     analytics,
-    overlayVisibility,
     explodedMode,
+    pulledLayerId,
     interactivePinsGeoJson,
     interactiveClustersGeoJson,
     activeTheme,
   ]);
 
-  // Sync 2D Flat / 3D Tilt consistently (without overriding user 2D/3D choice during Exploded Mode)
+  // Synchronize camera pitch smoothly across View (2D/3D) and Exploded Stack overview vs Pulled-Out Layer
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
-    const targetPitch = viewMode === '3d' ? 50 : 0;
+    const targetPitch =
+      explodedMode && pulledLayerId === null
+        ? 50
+        : viewMode === '3d'
+          ? 50
+          : 0;
     if (Math.abs(map.getPitch() - targetPitch) < 1) return;
-    map.easeTo({ pitch: targetPitch, duration: 280, essential: true });
-  }, [viewMode, mapReady]);
+    map.easeTo({ pitch: targetPitch, duration: 260, essential: true });
+  }, [viewMode, explodedMode, pulledLayerId, mapReady]);
 
   const handleResetOrientation = useCallback(() => {
     setViewMode('2d');
-    setExplodedMode(false);
-    setFocusedLayerId(null);
     const map = mapInstanceRef.current;
     if (map && mapReady) {
       map.easeTo({ bearing: 0, pitch: 0, duration: 260, essential: true });
-      fitMapToCoverageBounds(map, false);
     }
-  }, [mapReady, fitMapToCoverageBounds]);
+  }, [mapReady]);
 
+  const handleEnterExplodedMode = useCallback(() => {
+    setActiveToolbar('none');
+    setSelectedFeature(null);
+    setPulledLayerId(null);
+    setFocusedLayerId(null);
+    setInspectionTarget(null);
+    setExplodedMode(true);
+  }, []);
+
+  const handleExitExplodedMode = useCallback(() => {
+    setExplodedMode(false);
+    setPulledLayerId(null);
+    setFocusedLayerId(null);
+    setInspectionTarget(null);
+  }, []);
+
+  const handlePullOutLayer = useCallback((layerId: ExplodedLayerId) => {
+    setPulledLayerId(layerId);
+    setFocusedLayerId(layerId);
+    setInspectionTarget(null);
+    setExplodedLayerVisibility((prev) =>
+      prev[layerId] ? prev : { ...prev, [layerId]: true },
+    );
+  }, []);
+
+  const handleReturnToStack = useCallback(() => {
+    setPulledLayerId(null);
+    setFocusedLayerId(null);
+    setInspectionTarget(null);
+  }, []);
+
+  const handleToggleExplodedLayerVisibility = useCallback(
+    (layerId: ExplodedLayerId) => {
+      setExplodedLayerVisibility((prev) => ({
+        ...prev,
+        [layerId]: !prev[layerId],
+      }));
+    },
+    [],
+  );
+
+  // Keyboard Escape hierarchy
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        if (activeToolbar !== 'none') {
-          setActiveToolbar('none');
-        } else if (selectedFeature) {
-          setSelectedFeature(null);
-        } else {
-          onBack();
-        }
+      if (event.key !== 'Escape') return;
+      if (inspectionTarget) {
+        setInspectionTarget(null);
+      } else if (pulledLayerId !== null) {
+        handleReturnToStack();
+      } else if (explodedMode) {
+        handleExitExplodedMode();
+      } else if (activeToolbar !== 'none') {
+        setActiveToolbar('none');
+      } else if (selectedFeature) {
+        setSelectedFeature(null);
+      } else {
+        onBack();
       }
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [activeToolbar, selectedFeature, onBack]);
+  }, [
+    inspectionTarget,
+    pulledLayerId,
+    explodedMode,
+    activeToolbar,
+    selectedFeature,
+    onBack,
+    handleReturnToStack,
+    handleExitExplodedMode,
+  ]);
 
-  function toggleOverlay(id: AreaCoveredOverlayId) {
-    setOverlayVisibility((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+  // Long-press pointer handlers (active in Exploded Mode — never interfere with multi-touch or pan/zoom)
+  function handleRegionPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    activePointersRef.current.add(event.pointerId);
+
+    if (activePointersRef.current.size > 1) {
+      cancelPendingLongPress();
+      return;
+    }
+
+    if (!explodedMode || !event.isPrimary) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+    const clientX = event.clientX;
+    const clientY = event.clientY;
+    const pointerId = event.pointerId;
+    longPressOriginRef.current = { pointerId, clientX, clientY };
+
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      const origin = longPressOriginRef.current;
+      const map = mapInstanceRef.current;
+      const region = mapRegionRef.current;
+      if (!origin || !map || !region || activePointersRef.current.size > 1) {
+        return;
+      }
+
+      const rect = region.getBoundingClientRect();
+      const localX = origin.clientX - rect.left;
+      const localY = origin.clientY - rect.top;
+      if (
+        localX < 0 ||
+        localY < 0 ||
+        localX > rect.width ||
+        localY > rect.height
+      ) {
+        return;
+      }
+
+      const lngLat = map.unproject([localX, localY]);
+      const locationName = queryTileLocationName(map, [localX, localY]);
+      setInspectionTarget({
+        latitude: lngLat.lat,
+        longitude: lngLat.lng,
+        locationName,
+      });
+      setInspectedScreenPoint({ x: localX, y: localY });
+      longPressOriginRef.current = null;
+    }, LONG_PRESS_DURATION_MS);
   }
 
-  function handleToggleExplodedLayer(layerId: ExplodedLayerId) {
-    switch (layerId) {
-      case 'base-map':
-        setBaseMapVisible((prev) => !prev);
-        break;
-      case 'users-per-neighbourhood':
-        setUsersPerNeighbourhoodVisible((prev) => !prev);
-        break;
-      case 'routes':
-        toggleOverlay('routes');
-        break;
-      case 'network-strength':
-        toggleOverlay('networkStrength');
-        break;
-      case 'house-clusters':
-        toggleOverlay('houseClusters');
-        break;
+  function handleRegionPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const origin = longPressOriginRef.current;
+    if (!origin || origin.pointerId !== event.pointerId) return;
+    const dist = Math.hypot(
+      event.clientX - origin.clientX,
+      event.clientY - origin.clientY,
+    );
+    if (dist > LONG_PRESS_MOVE_TOLERANCE_PX) {
+      cancelPendingLongPress();
     }
   }
 
-  function handleToggleExplodedMode() {
-    setExplodedMode((prev) => {
-      const next = !prev;
-      if (next) {
-        // Reveal spatial analytics layers in Exploded Mode while preserving manual edits afterward
-        setOverlayVisibility((vis) => ({
-          ...vis,
-          routes: true,
-          networkStrength: true,
-          houseClusters: true,
-        }));
-      } else {
-        setFocusedLayerId(null);
-      }
-      return next;
-    });
+  function handleRegionPointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    activePointersRef.current.delete(event.pointerId);
+    if (longPressOriginRef.current?.pointerId === event.pointerId) {
+      cancelPendingLongPress();
+    }
   }
 
   function handleMapContainerClick() {
@@ -1332,6 +1499,18 @@ export function AreaCoveredScreen({
       setActiveToolbar('none');
     }
   }
+
+  const inspectionResult: GeographicInspectionResult | null = useMemo(() => {
+    if (!inspectionTarget) return null;
+    return inspectGeographicLocation({
+      latitude: inspectionTarget.latitude,
+      longitude: inspectionTarget.longitude,
+      activeLayerId: pulledLayerId ?? 'all',
+      analytics,
+      renderedLocationName: inspectionTarget.locationName,
+      zoom: currentZoom,
+    });
+  }, [inspectionTarget, pulledLayerId, analytics, currentZoom]);
 
   const fallbackFilterClass =
     mapStyle === 'street'
@@ -1376,42 +1555,65 @@ export function AreaCoveredScreen({
     return 'None';
   }, [selectedFeature, analytics.totalPinsCount]);
 
-  const explodedDrawerSublabels: Partial<Record<ExplodedLayerId, string>> =
+  const explodedSublabels: Partial<Record<ExplodedLayerId, string>> =
     useMemo(() => {
       const clusterCount = analytics.houseClustersResult.clusters.length;
       const netCount = analytics.filteredNetworkGeoJson.features.length;
       const puCount = analytics.totalPuObservationCount;
       return {
-        'base-map': 'WGS84 coordinate reference surface',
-        'users-per-neighbourhood': 'No verified dataset loaded',
+        'base-map': 'Live underlying geographic map',
+        'users-per-neighbourhood': 'No verified neighbourhood dataset',
         routes:
           analytics.totalRouteSegmentCount > 0
-            ? `${analytics.totalRouteSegmentCount} recorded GPS ${analytics.totalRouteSegmentCount === 1 ? 'track' : 'tracks'}`
+            ? `${analytics.totalRouteSegmentCount} GPS ${analytics.totalRouteSegmentCount === 1 ? 'track' : 'tracks'}`
             : 'No recorded GPS routes',
         'network-strength':
           netCount > 0
             ? `${netCount} located ${netCount === 1 ? 'measurement' : 'measurements'}`
-            : 'No located network telemetry',
+            : 'No located telemetry',
         'house-clusters':
           puCount > 0
-            ? `${clusterCount} ${clusterCount === 1 ? 'cluster' : 'clusters'} · ${puCount} P.U. obs (unverified)`
-            : 'No P.U. observations recorded',
+            ? `${clusterCount} clusters · ${puCount} P.U. obs (unverified)`
+            : 'No P.U. observations',
       };
     }, [analytics]);
+
+  const explodedLayerHasData: Record<ExplodedLayerId, boolean> = useMemo(
+    () => ({
+      'base-map': effectiveBaseMapVisible,
+      'users-per-neighbourhood': false,
+      routes: analytics.totalRouteSegmentCount > 0,
+      'network-strength': analytics.filteredNetworkGeoJson.features.length > 0,
+      'house-clusters': analytics.totalPuObservationCount > 0,
+    }),
+    [effectiveBaseMapVisible, analytics],
+  );
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Area Covered"
+      aria-label={explodedMode ? 'Exploded Mode' : 'Area Covered'}
       data-area-covered-screen
-      className="fixed inset-0 z-40 overflow-hidden bg-[var(--clipmax-bg-main)] text-[var(--clipmax-fg-primary)]"
+      className={`fixed inset-0 z-40 overflow-hidden ${
+        explodedMode
+          ? 'bg-[#202124] text-[#E8EAED]'
+          : 'bg-[var(--clipmax-bg-main)] text-[var(--clipmax-fg-primary)]'
+      }`}
     >
-      {/* Edge-to-Edge Full-Screen Interactive Map Canvas */}
+      {/* Persistent Full-Screen MapLibre Canvas (reused seamlessly across Area Covered & Exploded Mode) */}
       <div
+        ref={mapRegionRef}
         data-area-covered-map-region
         onClick={handleMapContainerClick}
-        className="relative h-full w-full overflow-hidden bg-[var(--clipmax-bg-main)]"
+        onPointerDown={handleRegionPointerDown}
+        onPointerMove={handleRegionPointerMove}
+        onPointerUp={handleRegionPointerEnd}
+        onPointerCancel={handleRegionPointerEnd}
+        onContextMenu={(e) => {
+          if (explodedMode) e.preventDefault();
+        }}
+        className="relative h-full w-full overflow-hidden"
       >
         <div className="pointer-events-auto absolute inset-0 z-0 h-full w-full overflow-hidden">
           <div
@@ -1421,8 +1623,20 @@ export function AreaCoveredScreen({
           />
         </div>
 
-        {/* Bundled base imagery shown only if live map tiles/WebGL are unavailable */}
-        {liveMapState !== 'ready' && effectiveBaseMapVisible ? (
+        {/* Subtle dark technical veil when inspecting pulled-out overlay layers on bright basemaps */}
+        {explodedMode &&
+        pulledLayerId !== null &&
+        pulledLayerId !== 'base-map' ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] bg-[#202124]/45"
+          />
+        ) : null}
+
+        {/* Offline / Fallback Base Imagery (hidden honestly if styleErrorMessage reports a style-specific failure unless retrying) */}
+        {liveMapState !== 'ready' &&
+        effectiveBaseMapVisible &&
+        !styleErrorMessage ? (
           <div
             data-area-covered-fallback-map
             className="pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-[var(--clipmax-bg-main)]"
@@ -1461,289 +1675,314 @@ export function AreaCoveredScreen({
           </div>
         ) : null}
 
-        {/* 5-Layer WGS84-Aligned Exploded Mode Visualization */}
+        {/* 5-Layer Physically Separated Spatial Stack (Exploded Stack Overview) */}
         <AreaCoveredExplodedStack
           explodedMode={explodedMode}
+          pulledLayerId={pulledLayerId}
           projector={mapProjector}
           projectedQuad={projectedQuad}
           layerVisibility={explodedLayerVisibility}
           focusedLayerId={focusedLayerId}
-          theme={activeTheme}
           routesGeoJson={analytics.filteredRoutesGeoJson}
           networkGeoJson={analytics.filteredNetworkGeoJson}
           houseClustersGeoJson={interactiveClustersGeoJson}
           routeSegmentCount={analytics.totalRouteSegmentCount}
           houseClusterCount={analytics.houseClustersResult.clusters.length}
-          onSelectHouseCluster={selectClusterByFeatureId}
+          onPullOutLayer={handlePullOutLayer}
+          onSelectHouseCluster={(featureId) => {
+            selectClusterByFeatureId(featureId);
+            const item = findInspectableHouseClusterItem(
+              analytics.houseClustersResult,
+              featureId,
+            );
+            if (item) {
+              const lat =
+                item.kind === 'ungrouped-observation'
+                  ? item.latitude
+                  : item.centroidLatitude;
+              const lng =
+                item.kind === 'ungrouped-observation'
+                  ? item.longitude
+                  : item.centroidLongitude;
+              setInspectionTarget({
+                latitude: lat,
+                longitude: lng,
+                locationName: null,
+              });
+            }
+          }}
         />
 
-        {/* Floating Header: Circular Back CTA (upper-left) + Centered Area Covered Title Pill */}
-        <header data-area-covered-header>
-          <div className="fixed z-20 safe-top-offset safe-left-offset">
-            <button
-              type="button"
-              data-testid="area-covered-back"
-              aria-label="Back to Analytics"
-              onClick={onBack}
-              className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
-            >
-              <ArrowLeft
-                className="h-5 w-5"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-
-          <div className="pointer-events-none fixed inset-x-0 z-20 flex justify-center safe-top-offset">
-            <div className="pointer-events-auto inline-flex h-[44px] max-w-[calc(100vw-136px)] items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-5 shadow-[var(--clipmax-shadow-control)]">
-              <h1 className="truncate text-[15px] font-semibold leading-none tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
-                Area Covered
-              </h1>
-            </div>
-          </div>
-        </header>
-      </div>
-
-      {/* Bottom Floating Dock: Attribution/Selection Chips + Exploded Layers Drawer + Continuous Coverage Summary Panel */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding">
-        {/* Compact Status / Selection Strip above dock */}
-        {liveMapState === 'loading' ||
-        liveMapState === 'fallback' ||
-        !hasAnyGeoData ||
-        selectedFeature ? (
-          <div className="mb-2 flex w-full max-w-[480px] flex-wrap items-center justify-between gap-2 px-0.5">
-            {liveMapState === 'loading' ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]"
-              >
-                <Loader2
-                  className="h-3 w-3 animate-spin"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-                <span>Loading map…</span>
-              </div>
-            ) : liveMapState === 'fallback' ? (
+        {/* Ordinary Area Covered Floating Header (hidden when Full-Screen Exploded Mode is active) */}
+        {!explodedMode ? (
+          <header data-area-covered-header>
+            <div className="fixed z-20 safe-top-offset safe-left-offset">
               <button
                 type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setFallbackImageFailed(false);
-                  setRetryNonce((n) => n + 1);
-                }}
-                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors hover:bg-[var(--clipmax-surface-primary)]"
+                data-testid="area-covered-back"
+                aria-label="Back to Analytics"
+                onClick={onBack}
+                className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
               >
-                <RefreshCw
-                  className="h-3 w-3 shrink-0"
+                <ArrowLeft
+                  className="h-5 w-5"
                   strokeWidth={2}
                   aria-hidden="true"
                 />
-                <span>Base imagery · Retry live map</span>
               </button>
-            ) : (
-              <span aria-hidden="true" />
-            )}
-
-            {selectedFeature ? (
-              <div className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] py-1 pr-1.5 pl-3 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]">
-                <span className="font-mono-tabular truncate">
-                  {selectedFeature.kind === 'pin'
-                    ? `${selectedFeature.pin.title} · ${selectedFeature.pin.latitude.toFixed(5)}, ${selectedFeature.pin.longitude.toFixed(5)}`
-                    : `${selectedFeature.label} · ${selectedFeature.sublabel}`}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Clear map selection"
-                  onClick={() => setSelectedFeature(null)}
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)]"
-                >
-                  <X className="h-3 w-3" strokeWidth={2.2} />
-                </button>
-              </div>
-            ) : !hasAnyGeoData ? (
-              <span className="truncate rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[10.5px] font-medium text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
-                No recorded geographic coverage yet
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* 5-Layer Exploded Inspector (collapsed cleanly by default so exploded spatial stack breathes) */}
-        <AnimatePresence initial={false}>
-          {explodedMode ? (
-            <motion.div
-              key="area-covered-exploded-drawer"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              transition={transitionConfig}
-              className="flex w-full justify-center"
-            >
-              <ExplodedLayersDrawer
-                defaultExpanded={false}
-                layerVisibility={explodedLayerVisibility}
-                onToggleLayer={handleToggleExplodedLayer}
-                focusedLayerId={focusedLayerId}
-                onFocusLayer={setFocusedLayerId}
-                layerSublabels={explodedDrawerSublabels}
-              />
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
-        {/* Continuous Floating Squircle Coverage Summary Panel */}
-        <FloatingSurface
-          data-area-covered-summary
-          role="region"
-          aria-label="Coverage Summary"
-          rounded="panel"
-          className="pointer-events-auto w-full max-w-[480px] overflow-hidden bg-[var(--clipmax-bg-floating-dock)] px-3.5 py-3"
-        >
-          <div
-            ref={containerRef}
-            className="relative flex h-[148px] w-full items-stretch"
-          >
-            {/* LEFT ZONE: Continuous Live Coverage Summary (no nested boxed sub-cards) */}
-            <div
-              data-area-covered-left-zone
-              className="relative h-full min-w-0 flex-1"
-            >
-              <motion.div
-                data-area-covered-info-column
-                initial={false}
-                animate={
-                  activeToolbar === 'none'
-                    ? { opacity: 1, scale: 1, x: 0 }
-                    : { opacity: 0, scale: 0.97, x: -10 }
-                }
-                transition={transitionConfig}
-                className={`flex h-full w-full flex-col justify-between ${
-                  activeToolbar !== 'none' ? 'pointer-events-none' : ''
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="truncate text-[14px] font-semibold leading-tight tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
-                    Coverage Summary
-                  </h2>
-                  {activeFilterLabel ? (
-                    <span className="truncate text-[10.5px] font-medium text-[var(--clipmax-fg-muted)]">
-                      {activeFilterLabel}
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Primary Metrics Band */}
-                <div className="grid grid-cols-2 items-center divide-x divide-[var(--clipmax-border-subtle)] py-1">
-                  <div className="flex flex-col items-start pr-2.5">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
-                        {analytics.totalRouteSegmentCount}
-                      </span>
-                      <span className="font-mono-tabular text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
-                        {formatAnalyticsDistance(analytics.totalDistanceMeters)}
-                      </span>
-                    </div>
-                    <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
-                      Routes
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col items-start pl-3">
-                    <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
-                      {analytics.areasVisitedCount}
-                    </span>
-                    <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
-                      Areas Visited
-                    </span>
-                  </div>
-                </div>
-
-                {/* Secondary Metadata Strip separated by hairline rule */}
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-[var(--clipmax-border-subtle)] pt-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Clock
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
-                      strokeWidth={1.85}
-                      aria-hidden="true"
-                    />
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
-                        Last Activity
-                      </span>
-                      <span className="truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
-                        {lastActivityValue}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <MapPin
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
-                      strokeWidth={1.85}
-                      aria-hidden="true"
-                    />
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
-                        Selected Area
-                      </span>
-                      <span className="font-mono-tabular truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
-                        {selectedAreaLabel}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
             </div>
 
-            <div
-              style={{ width: GUTTER_WIDTH }}
-              className="shrink-0"
-              aria-hidden="true"
-            />
+            <div className="pointer-events-none fixed inset-x-0 z-20 flex justify-center safe-top-offset">
+              <div className="pointer-events-auto inline-flex h-[44px] max-w-[calc(100vw-136px)] items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-5 shadow-[var(--clipmax-shadow-control)]">
+                <h1 className="truncate text-[15px] font-semibold leading-none tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
+                  Area Covered
+                </h1>
+              </div>
+            </div>
+          </header>
+        ) : null}
+      </div>
 
-            {/* RIGHT ZONE: Preserved 3-Button Utility Rail */}
-            <div
-              data-area-covered-control-rail
-              style={{ width: CONTROL_RAIL_WIDTH }}
-              className="relative flex h-full shrink-0 flex-col items-center justify-between"
-            >
-              {activeToolbar !== 'mapAppearance' ? (
-                <button
-                  type="button"
-                  data-testid="area-covered-btn-globe"
-                  aria-label="Map Appearance"
-                  aria-expanded={false}
-                  onClick={() => setActiveToolbar('mapAppearance')}
-                  className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+      {/* Dedicated Full-Screen Exploded Mode Chrome OR Ordinary Area Covered Floating Bottom Panel */}
+      {explodedMode ? (
+        <ExplodedInspectionOverlay
+          pulledLayerId={pulledLayerId}
+          layerVisibility={explodedLayerVisibility}
+          focusedLayerId={focusedLayerId}
+          layerSublabels={explodedSublabels}
+          layerHasData={explodedLayerHasData}
+          inspectionResult={inspectionResult}
+          inspectedScreenPoint={inspectedScreenPoint}
+          onExitExplodedMode={handleExitExplodedMode}
+          onPullOutLayer={handlePullOutLayer}
+          onReturnToStack={handleReturnToStack}
+          onToggleLayerVisibility={handleToggleExplodedLayerVisibility}
+          onFocusLayer={setFocusedLayerId}
+          onClearInspection={() => setInspectionTarget(null)}
+        />
+      ) : (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding">
+          {/* Status / Error / Selection Chip Row above Dock */}
+          {liveMapState === 'loading' ||
+          liveMapState === 'fallback' ||
+          styleErrorMessage ||
+          !hasAnyGeoData ||
+          selectedFeature ? (
+            <div className="mb-2 flex w-full max-w-[480px] flex-wrap items-center justify-between gap-2 px-0.5">
+              {liveMapState === 'loading' ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]"
                 >
-                  <Globe
-                    className="h-[19px] w-[19px]"
-                    strokeWidth={1.8}
+                  <Loader2
+                    className="h-3 w-3 animate-spin"
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
-                </button>
-              ) : (
+                  <span>Loading {mapStyle} map…</span>
+                </div>
+              ) : styleErrorMessage || liveMapState === 'fallback' ? (
                 <button
                   type="button"
-                  data-testid="close-mapAppearance"
-                  aria-label="Close Map Appearance toolbar"
-                  onClick={() => setActiveToolbar('none')}
-                  className="circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                  data-testid="area-covered-style-retry"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setStyleErrorMessage(null);
+                    setFallbackImageFailed(false);
+                    styleSigRef.current = '';
+                    setRetryNonce((n) => n + 1);
+                  }}
+                  className="pointer-events-auto inline-flex min-h-[28px] max-w-full items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors hover:bg-[var(--clipmax-surface-primary)]"
                 >
-                  <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
+                  <RefreshCw
+                    className="h-3 w-3 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {styleErrorMessage
+                      ? `${styleErrorMessage} Tap to retry`
+                      : 'Base imagery · Retry live map'}
+                  </span>
                 </button>
+              ) : (
+                <span aria-hidden="true" />
               )}
 
-              {activeToolbar !== 'layers' ? (
+              {selectedFeature ? (
+                <div className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] py-1 pr-1.5 pl-3 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]">
+                  <span className="font-mono-tabular truncate">
+                    {selectedFeature.kind === 'pin'
+                      ? `${selectedFeature.pin.title} · ${selectedFeature.pin.latitude.toFixed(5)}, ${selectedFeature.pin.longitude.toFixed(5)}`
+                      : `${selectedFeature.label} · ${selectedFeature.sublabel}`}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Clear map selection"
+                    onClick={() => setSelectedFeature(null)}
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)]"
+                  >
+                    <X className="h-3 w-3" strokeWidth={2.2} />
+                  </button>
+                </div>
+              ) : !hasAnyGeoData ? (
+                <span className="truncate rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[10.5px] font-medium text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
+                  No recorded geographic coverage yet
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Continuous Floating Squircle Coverage Summary + 3 Separated Utility CTAs */}
+          <FloatingSurface
+            data-area-covered-summary
+            role="region"
+            aria-label="Coverage Summary"
+            rounded="panel"
+            className="pointer-events-auto w-full max-w-[480px] overflow-hidden bg-[var(--clipmax-bg-floating-dock)] px-3.5 py-3"
+          >
+            <div
+              ref={containerRef}
+              className="relative flex h-[148px] w-full items-stretch"
+            >
+              {/* LEFT ZONE: Continuous Live Coverage Summary */}
+              <div
+                data-area-covered-left-zone
+                className="relative h-full min-w-0 flex-1"
+              >
+                <motion.div
+                  data-area-covered-info-column
+                  initial={false}
+                  animate={
+                    activeToolbar === 'none'
+                      ? { opacity: 1, scale: 1, x: 0 }
+                      : { opacity: 0, scale: 0.97, x: -10 }
+                  }
+                  transition={transitionConfig}
+                  className={`flex h-full w-full flex-col justify-between ${
+                    activeToolbar !== 'none' ? 'pointer-events-none' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="truncate text-[14px] font-semibold leading-tight tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
+                      Coverage Summary
+                    </h2>
+                    {activeFilterLabel ? (
+                      <span className="truncate text-[10.5px] font-medium text-[var(--clipmax-fg-muted)]">
+                        {activeFilterLabel}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="grid grid-cols-2 items-center divide-x divide-[var(--clipmax-border-subtle)] py-1">
+                    <div className="flex flex-col items-start pr-2.5">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
+                          {analytics.totalRouteSegmentCount}
+                        </span>
+                        <span className="font-mono-tabular text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                          {formatAnalyticsDistance(analytics.totalDistanceMeters)}
+                        </span>
+                      </div>
+                      <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                        Routes
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col items-start pl-3">
+                      <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
+                        {analytics.areasVisitedCount}
+                      </span>
+                      <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                        Areas Visited
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-[var(--clipmax-border-subtle)] pt-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Clock
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
+                        strokeWidth={1.85}
+                        aria-hidden="true"
+                      />
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                          Last Activity
+                        </span>
+                        <span className="truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+                          {lastActivityValue}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <MapPin
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
+                        strokeWidth={1.85}
+                        aria-hidden="true"
+                      />
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                          Selected Area
+                        </span>
+                        <span className="font-mono-tabular truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+                          {selectedAreaLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              </div>
+
+              <div
+                style={{ width: GUTTER_WIDTH }}
+                className="shrink-0"
+                aria-hidden="true"
+              />
+
+              {/* RIGHT ZONE: 3 Clearly Separated Floating CTAs */}
+              <div
+                data-area-covered-control-rail
+                style={{ width: CONTROL_RAIL_WIDTH }}
+                className="relative flex h-full shrink-0 flex-col items-center justify-between"
+              >
+                {/* CTA 1: Globe — Map Styles (`Default`, `Street`, `Terrain`, `Satellite`) */}
+                {activeToolbar !== 'mapAppearance' ? (
+                  <button
+                    type="button"
+                    data-testid="area-covered-btn-globe"
+                    aria-label="Map Styles"
+                    aria-expanded={false}
+                    onClick={() => setActiveToolbar('mapAppearance')}
+                    className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                  >
+                    <Globe
+                      className="h-[19px] w-[19px]"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="close-mapAppearance"
+                    aria-label="Close Map Styles toolbar"
+                    onClick={() => setActiveToolbar('none')}
+                    className="circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                  >
+                    <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                )}
+
+                {/* CTA 2: Layers — Direct Entry into Full-Screen Exploded Mode */}
                 <button
                   type="button"
                   data-testid="area-covered-btn-layers"
-                  aria-label="Layers"
-                  aria-expanded={false}
-                  onClick={() => setActiveToolbar('layers')}
+                  aria-label="Enter Exploded Mode"
+                  aria-pressed={explodedMode}
+                  onClick={handleEnterExplodedMode}
                   className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
                 >
                   <Layers
@@ -1752,334 +1991,193 @@ export function AreaCoveredScreen({
                     aria-hidden="true"
                   />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="close-layers"
-                  aria-label="Close Layers toolbar"
-                  onClick={() => setActiveToolbar('none')}
-                  className="circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
-                >
-                  <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
-                </button>
-              )}
 
-              {activeToolbar !== 'view' ? (
-                <button
-                  type="button"
-                  data-testid="area-covered-btn-cube"
-                  aria-label="View / 3D"
-                  aria-expanded={false}
-                  onClick={() => setActiveToolbar('view')}
-                  className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
-                >
-                  <Box
-                    className="h-[19px] w-[19px]"
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="close-view"
-                  aria-label="Close View toolbar"
-                  onClick={() => setActiveToolbar('none')}
-                  className="circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
-                >
-                  <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            {/* ACTIVE EXPANDED TRAY */}
-            <AnimatePresence initial={false}>
-              {activeToolbar !== 'none' ? (
-                <motion.div
-                  key={`tray-${activeToolbar}`}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={transitionConfig}
-                  className="pointer-events-none absolute inset-0 z-20"
-                >
-                  <svg
-                    className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_4px_14px_rgba(0,0,0,0.22)]"
-                    viewBox={`0 0 ${containerWidth} ${RAIL_HEIGHT}`}
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
+                {/* CTA 3: Cube — Strictly View Controls (`2D Flat`, `3D Tilt`, `Reset North`) */}
+                {activeToolbar !== 'view' ? (
+                  <button
+                    type="button"
+                    data-testid="area-covered-btn-cube"
+                    aria-label="View Controls"
+                    aria-expanded={false}
+                    onClick={() => setActiveToolbar('view')}
+                    className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
                   >
-                    <path
-                      d={buildTraySvgPath(
-                        containerWidth,
-                        RAIL_HEIGHT,
-                        activeToolbar,
-                      )}
-                      style={{
-                        fill: 'var(--clipmax-surface-primary)',
-                        stroke: 'var(--clipmax-border-control)',
-                      }}
-                      strokeWidth="1.2"
+                    <Box
+                      className="h-[19px] w-[19px]"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
                     />
-                  </svg>
-
-                  <div
-                    className="pointer-events-auto absolute top-0 bottom-0 left-0 flex flex-col justify-center overflow-hidden px-2.5 py-2.5"
-                    style={{ width: leftZoneWidth }}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="close-view"
+                    aria-label="Close View Controls toolbar"
+                    onClick={() => setActiveToolbar('none')}
+                    className="circle-control z-30 flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
                   >
-                    {activeToolbar === 'mapAppearance' ? (
-                      <div
-                        data-tray-content="mapAppearance"
-                        className="grid h-full w-full grid-cols-2 gap-2"
-                      >
-                        {AREA_COVERED_MAP_STYLES.map((style) => {
-                          const isSelected = mapStyle === style.id;
-                          return (
-                            <button
-                              key={style.id}
-                              type="button"
-                              aria-label={`Select ${style.label} map style`}
-                              aria-pressed={isSelected}
-                              onClick={() => setMapStyle(style.id)}
-                              className={`flex h-full items-center gap-1.5 overflow-hidden rounded-[14px] border px-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                                isSelected
-                                  ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                  : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]'
-                              }`}
+                    <X className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {/* ACTIVE EXPANDED TRAY (`mapAppearance` OR `view`) */}
+              <AnimatePresence initial={false}>
+                {activeToolbar !== 'none' ? (
+                  <motion.div
+                    key={`tray-${activeToolbar}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={transitionConfig}
+                    className="pointer-events-none absolute inset-0 z-20"
+                  >
+                    <svg
+                      className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_4px_14px_rgba(0,0,0,0.22)]"
+                      viewBox={`0 0 ${containerWidth} ${RAIL_HEIGHT}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={buildTraySvgPath(
+                          containerWidth,
+                          RAIL_HEIGHT,
+                          activeToolbar,
+                        )}
+                        style={{
+                          fill: 'var(--clipmax-surface-primary)',
+                          stroke: 'var(--clipmax-border-control)',
+                        }}
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+
+                    <div
+                      className="pointer-events-auto absolute top-0 bottom-0 left-0 flex flex-col justify-center overflow-hidden px-2.5 py-2.5"
+                      style={{ width: leftZoneWidth }}
+                    >
+                      {activeToolbar === 'mapAppearance' ? (
+                        <div
+                          data-tray-content="mapAppearance"
+                          className="grid h-full w-full grid-cols-2 gap-2"
+                        >
+                          {AREA_COVERED_MAP_STYLES.map((style) => {
+                            const isSelected = mapStyle === style.id;
+                            return (
+                              <button
+                                key={style.id}
+                                type="button"
+                                aria-label={`Select ${style.label} map style`}
+                                aria-pressed={isSelected}
+                                onClick={() => setMapStyle(style.id)}
+                                className={`flex h-full items-center gap-1.5 overflow-hidden rounded-[14px] border px-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                  isSelected
+                                    ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
+                                    : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]'
+                                }`}
+                              >
+                                <MapStyleMiniSwatch styleId={style.id} />
+                                <div className="flex min-w-0 flex-col text-left">
+                                  <span className="whitespace-nowrap text-[11.5px] font-semibold leading-tight">
+                                    {style.label}
+                                  </span>
+                                  <span
+                                    className={`whitespace-nowrap text-[9.5px] leading-tight ${
+                                      isSelected
+                                        ? 'opacity-75'
+                                        : 'text-[var(--clipmax-fg-muted)]'
+                                    }`}
+                                  >
+                                    {style.id === 'satellite'
+                                      ? 'Imagery'
+                                      : style.id === 'terrain'
+                                        ? 'Elevation'
+                                        : style.id === 'street'
+                                          ? 'Roadmap'
+                                          : 'Standard'}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+
+                      {activeToolbar === 'view' ? (
+                        <div
+                          data-tray-content="view"
+                          className="flex h-full w-full flex-col justify-between py-1"
+                        >
+                          <div className="flex h-[58px] items-center justify-between gap-2 rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-2.5">
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Box
+                                className="h-4 w-4 text-[var(--clipmax-fg-muted)]"
+                                strokeWidth={1.9}
+                                aria-hidden="true"
+                              />
+                              <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--clipmax-fg-primary)]">
+                                Perspective
+                              </span>
+                            </div>
+
+                            <div
+                              role="group"
+                              aria-label="Perspective view mode"
+                              className="inline-flex h-[36px] shrink-0 items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] p-0.5"
                             >
-                              <MapStyleMiniSwatch styleId={style.id} />
-                              <div className="flex min-w-0 flex-col text-left">
-                                <span className="whitespace-nowrap text-[11.5px] font-semibold leading-tight">
-                                  {style.label}
-                                </span>
-                                <span
-                                  className={`whitespace-nowrap text-[9.5px] leading-tight ${
-                                    isSelected
-                                      ? 'opacity-75'
-                                      : 'text-[var(--clipmax-fg-muted)]'
-                                  }`}
-                                >
-                                  {style.id === 'satellite'
-                                    ? 'Imagery'
-                                    : style.id === 'terrain'
-                                      ? 'Density'
-                                      : style.id === 'street'
-                                        ? 'Roadmap'
-                                        : 'Standard'}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
-
-                    {activeToolbar === 'layers' ? (
-                      <div
-                        data-tray-content="layers"
-                        className="flex h-full w-full flex-col justify-between"
-                      >
-                        <div className="grid grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)] gap-1.5">
-                          <button
-                            type="button"
-                            aria-label="Toggle Routes"
-                            aria-pressed={overlayVisibility.routes}
-                            onClick={() => toggleOverlay('routes')}
-                            className={`flex h-[38px] items-center justify-center gap-1 overflow-hidden rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              overlayVisibility.routes
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                            }`}
-                          >
-                            <RouteIcon
-                              className="h-[13px] w-[13px] shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">Routes</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label="Toggle Recorded Pins"
-                            aria-pressed={overlayVisibility.recordedPins}
-                            onClick={() => toggleOverlay('recordedPins')}
-                            className={`flex h-[38px] items-center justify-center gap-1 overflow-hidden rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              overlayVisibility.recordedPins
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                            }`}
-                          >
-                            <MapPin
-                              className="h-[13px] w-[13px] shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">
-                              Recorded Pins
-                            </span>
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)] gap-1.5">
-                          <button
-                            type="button"
-                            aria-label="Toggle Network"
-                            aria-pressed={overlayVisibility.networkStrength}
-                            onClick={() => toggleOverlay('networkStrength')}
-                            className={`flex h-[38px] items-center justify-center gap-1 overflow-hidden rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              overlayVisibility.networkStrength
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                            }`}
-                          >
-                            <Radio
-                              className="h-[13px] w-[13px] shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">Network</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label="Toggle House Clusters"
-                            aria-pressed={overlayVisibility.houseClusters}
-                            onClick={() => toggleOverlay('houseClusters')}
-                            className={`flex h-[38px] items-center justify-center gap-1 overflow-hidden rounded-[12px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              overlayVisibility.houseClusters
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                            }`}
-                          >
-                            <Building2
-                              className="h-[13px] w-[13px] shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">
-                              House Clusters
-                            </span>
-                          </button>
-                        </div>
-
-                        <div className="flex justify-center">
-                          <button
-                            type="button"
-                            aria-label="Toggle Coverage"
-                            aria-pressed={overlayVisibility.coverageAreas}
-                            onClick={() => toggleOverlay('coverageAreas')}
-                            className={`flex h-[38px] w-[52%] min-w-[112px] items-center justify-center gap-1 overflow-hidden rounded-[12px] border px-2.5 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              overlayVisibility.coverageAreas
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                            }`}
-                          >
-                            <Shield
-                              className="h-[13px] w-[13px] shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">Coverage</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {activeToolbar === 'view' ? (
-                      <div
-                        data-tray-content="view"
-                        className="flex h-full w-full flex-col justify-between py-0.5"
-                      >
-                        <div className="flex h-[58px] items-center justify-between gap-2 rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-2.5">
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Box
-                              className="h-4 w-4 text-[var(--clipmax-fg-muted)]"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--clipmax-fg-primary)]">
-                              View
-                            </span>
+                              <button
+                                type="button"
+                                data-testid="area-covered-view-2d"
+                                aria-pressed={viewMode === '2d'}
+                                onClick={() => setViewMode('2d')}
+                                className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                  viewMode === '2d'
+                                    ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
+                                    : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
+                                }`}
+                              >
+                                2D Flat
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="area-covered-view-3d"
+                                aria-pressed={viewMode === '3d'}
+                                onClick={() => setViewMode('3d')}
+                                className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                  viewMode === '3d'
+                                    ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
+                                    : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
+                                }`}
+                              >
+                                3D Tilt
+                              </button>
+                            </div>
                           </div>
 
-                          <div
-                            role="group"
-                            aria-label="Perspective view mode"
-                            className="inline-flex h-[36px] shrink-0 items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] p-0.5"
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={viewMode === '2d'}
-                              onClick={() => setViewMode('2d')}
-                              className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                                viewMode === '2d'
-                                  ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                  : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                              }`}
-                            >
-                              2D Flat
-                            </button>
-                            <button
-                              type="button"
-                              aria-pressed={viewMode === '3d'}
-                              onClick={() => setViewMode('3d')}
-                              className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                                viewMode === '3d'
-                                  ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                  : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
-                              }`}
-                            >
-                              3D Tilt
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
+                            data-testid="area-covered-reset-north"
                             aria-label="Reset North"
                             onClick={handleResetOrientation}
-                            className="flex h-[46px] items-center justify-center gap-1.5 overflow-hidden rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-2 text-[12px] font-medium text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                            className="flex h-[54px] w-full items-center justify-center gap-2 overflow-hidden rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-3 text-[12.5px] font-medium text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
                           >
                             <Compass
-                              className="h-3.5 w-3.5 shrink-0"
+                              className="h-4 w-4 shrink-0"
                               strokeWidth={1.9}
                               aria-hidden="true"
                             />
-                            <span className="whitespace-nowrap">
-                              Reset North
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label="Toggle Exploded Mode"
-                            aria-pressed={explodedMode}
-                            onClick={handleToggleExplodedMode}
-                            className={`flex h-[46px] items-center justify-center gap-1.5 overflow-hidden rounded-[14px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
-                              explodedMode
-                                ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
-                                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]'
-                            }`}
-                          >
-                            <Layers
-                              className="h-3.5 w-3.5 shrink-0"
-                              strokeWidth={1.9}
-                              aria-hidden="true"
-                            />
-                            <span className="whitespace-nowrap">Exploded</span>
+                            <span className="whitespace-nowrap">Reset North</span>
                           </button>
                         </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
-          </div>
-        </FloatingSurface>
-      </div>
+                      ) : null}
+                    </div>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          </FloatingSurface>
+        </div>
+      )}
     </div>
   );
 }

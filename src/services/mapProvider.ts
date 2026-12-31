@@ -3,6 +3,7 @@ import type {
   SourceSpecification,
   StyleSpecification,
 } from 'maplibre-gl';
+import type { AreaCoveredMapStyleId } from '../data/analyticsVisualFixtures';
 import type { MapStyleId, MapViewMode } from '../data/mapVisualConfig';
 import type { UiTheme } from '../theme/tokens';
 
@@ -38,11 +39,27 @@ const OPEN_VECTOR_SOURCE: SourceSpecification = {
 const EOX_SATELLITE_TILE_TEMPLATE =
   'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
 
+const ESRI_WORLD_IMAGERY_TILE_TEMPLATE =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+const AWS_TERRARIUM_DEM_TILE_TEMPLATE =
+  'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+
 const OPENFREEMAP_GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 
 const EOX_ATTRIBUTION: AttributionEntry = {
   label: 'Sentinel-2 cloudless by EOX (CC BY 4.0)',
   url: 'https://s2maps.eu',
+};
+
+const ESRI_ATTRIBUTION: AttributionEntry = {
+  label: 'Esri World Imagery',
+  url: 'https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9',
+};
+
+const TERRAIN_DEM_ATTRIBUTION: AttributionEntry = {
+  label: 'Mapzen / AWS Terrain Tiles',
+  url: 'https://registry.opendata.aws/terrain-tiles/',
 };
 
 const OPENFREEMAP_ATTRIBUTION: AttributionEntry = {
@@ -66,7 +83,13 @@ export function getConfiguredMapProvider(
   overrideProvider?: MapProviderId,
 ): MapProviderId {
   if (overrideProvider) return overrideProvider;
-  const raw = (import.meta.env.VITE_MAP_PROVIDER || 'open').toLowerCase().trim();
+  const raw = (
+    (typeof import.meta.env !== 'undefined'
+      ? import.meta.env.VITE_MAP_PROVIDER
+      : '') || 'open'
+  )
+    .toLowerCase()
+    .trim();
   if (raw === 'maptiler' || raw === 'custom') return raw;
   return 'open';
 }
@@ -105,12 +128,18 @@ function buildOpenSatelliteStyle(
   theme: UiTheme,
   viewMode: MapViewMode,
   baseMapVisible: boolean,
+  preferHighResImagery = false,
 ): StyleSpecification {
-  const customSatTemplate = import.meta.env.VITE_SATELLITE_TILE_URL?.trim();
+  const customSatTemplate =
+    typeof import.meta.env !== 'undefined'
+      ? import.meta.env.VITE_SATELLITE_TILE_URL?.trim()
+      : undefined;
   const satelliteTiles = [
     customSatTemplate && customSatTemplate.length > 0
       ? customSatTemplate
-      : EOX_SATELLITE_TILE_TEMPLATE,
+      : preferHighResImagery
+        ? ESRI_WORLD_IMAGERY_TILE_TEMPLATE
+        : EOX_SATELLITE_TILE_TEMPLATE,
   ];
   const isDark = theme === 'dark';
   const baseOpacity = baseMapVisible ? 1 : 0;
@@ -240,9 +269,205 @@ function buildOpenSatelliteStyle(
         type: 'raster',
         tiles: satelliteTiles,
         tileSize: 256,
-        maxzoom: 14,
+        maxzoom: preferHighResImagery && !customSatTemplate ? 18 : 14,
       },
       openmaptiles: OPEN_VECTOR_SOURCE,
+    },
+    glyphs: OPENFREEMAP_GLYPHS,
+    layers,
+  };
+}
+
+function buildOpenTerrainStyle(
+  theme: UiTheme,
+  viewMode: MapViewMode,
+  baseMapVisible: boolean,
+): StyleSpecification {
+  const isDark = theme === 'dark';
+  const baseOpacity = baseMapVisible ? 1 : 0;
+
+  const layers: LayerSpecification[] = [
+    {
+      id: 'background',
+      type: 'background',
+      paint: {
+        'background-color': isDark ? '#252622' : '#EAE6DA',
+      },
+    },
+    {
+      id: 'terrain-landcover-grass',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'landcover',
+      filter: ['in', ['get', 'class'], ['literal', ['grass', 'farmland', 'meadow']]],
+      paint: {
+        'fill-color': isDark ? '#2C3128' : '#DEE4D1',
+        'fill-opacity': baseMapVisible ? 0.72 : 0,
+      },
+    },
+    {
+      id: 'terrain-landcover-wood',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'landcover',
+      filter: ['in', ['get', 'class'], ['literal', ['wood', 'forest']]],
+      paint: {
+        'fill-color': isDark ? '#283329' : '#CBD9C4',
+        'fill-opacity': baseMapVisible ? 0.78 : 0,
+      },
+    },
+    {
+      id: 'terrain-park',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'park',
+      paint: {
+        'fill-color': isDark ? '#2B362C' : '#D3DFCA',
+        'fill-opacity': baseMapVisible ? 0.65 : 0,
+      },
+    },
+    {
+      id: 'terrain-hillshade-relief',
+      type: 'hillshade',
+      source: 'terrain-dem',
+      layout: {
+        visibility: baseMapVisible ? 'visible' : 'none',
+      },
+      paint: {
+        'hillshade-illumination-direction': 315,
+        'hillshade-illumination-anchor': 'map',
+        'hillshade-exaggeration': isDark ? 0.72 : 0.64,
+        'hillshade-shadow-color': isDark ? '#111210' : '#4E5047',
+        'hillshade-highlight-color': isDark ? '#585A50' : '#FFFFFF',
+        'hillshade-accent-color': isDark ? '#32342D' : '#858778',
+      },
+    },
+    {
+      id: 'terrain-water',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'water',
+      paint: {
+        'fill-color': isDark ? '#1B2830' : '#B5CBD9',
+        'fill-opacity': baseOpacity,
+      },
+    },
+    {
+      id: 'terrain-waterway',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'waterway',
+      paint: {
+        'line-color': isDark ? '#344C5C' : '#87ADC4',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 15, 2.4],
+        'line-opacity': baseOpacity,
+      },
+    },
+    {
+      id: 'terrain-roads-minor',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'transportation',
+      minzoom: 12,
+      filter: ['!', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]]],
+      paint: {
+        'line-color': isDark ? 'rgba(214, 210, 196, 0.24)' : 'rgba(90, 86, 74, 0.34)',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.8],
+        'line-opacity': baseOpacity,
+      },
+    },
+    {
+      id: 'terrain-roads-major',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]],
+      paint: {
+        'line-color': isDark ? '#8C8472' : '#7D7462',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 15, 2.8],
+        'line-opacity': baseOpacity,
+      },
+    },
+    {
+      id: 'terrain-admin-boundary',
+      type: 'line',
+      source: 'openmaptiles',
+      'source-layer': 'boundary',
+      filter: ['<=', ['get', 'admin_level'], 6],
+      paint: {
+        'line-color': isDark ? 'rgba(232, 234, 237, 0.24)' : 'rgba(60, 64, 67, 0.28)',
+        'line-dasharray': [3, 2],
+        'line-width': 1,
+        'line-opacity': baseOpacity,
+      },
+    },
+  ];
+
+  if (viewMode === '3d') {
+    layers.push(
+      build3DBuildingLayer(
+        'openmaptiles',
+        isDark ? '#45473F' : '#CFCBC0',
+        baseMapVisible ? 0.6 : 0,
+      ),
+    );
+  }
+
+  layers.push(
+    {
+      id: 'terrain-peak-labels',
+      type: 'symbol',
+      source: 'openmaptiles',
+      'source-layer': 'mountain_peak',
+      minzoom: 9,
+      layout: {
+        'text-field': [
+          'case',
+          ['has', 'ele'],
+          ['concat', ['coalesce', ['get', 'name:en'], ['get', 'name']], ' · ', ['to-string', ['get', 'ele']], 'm'],
+          ['coalesce', ['get', 'name:en'], ['get', 'name']],
+        ],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 10.5,
+      },
+      paint: {
+        'text-color': isDark ? '#D7D3C5' : '#434137',
+        'text-halo-color': isDark ? 'rgba(30, 31, 28, 0.88)' : 'rgba(244, 241, 232, 0.92)',
+        'text-halo-width': 1.4,
+        'text-opacity': baseOpacity,
+      },
+    },
+    {
+      id: 'terrain-place-labels',
+      type: 'symbol',
+      source: 'openmaptiles',
+      'source-layer': 'place',
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 10.5, 13, 13.5],
+      },
+      paint: {
+        'text-color': isDark ? '#E6E4DC' : '#2E2E29',
+        'text-halo-color': isDark ? 'rgba(30, 31, 28, 0.9)' : 'rgba(244, 241, 232, 0.9)',
+        'text-halo-width': 1.5,
+        'text-opacity': baseOpacity,
+      },
+    },
+  );
+
+  return {
+    version: 8,
+    name: 'FUSE FIELD-I Topographic Terrain',
+    sources: {
+      openmaptiles: OPEN_VECTOR_SOURCE,
+      'terrain-dem': {
+        type: 'raster-dem',
+        tiles: [AWS_TERRARIUM_DEM_TILE_TEMPLATE],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: 'terrarium',
+      },
     },
     glyphs: OPENFREEMAP_GLYPHS,
     layers,
@@ -445,6 +670,224 @@ function adaptStyleForViewAndVisibility(
   }
 
   return cloned;
+}
+
+export async function resolveAreaCoveredMapStyleSpec({
+  styleId,
+  theme,
+  viewMode,
+  baseMapVisible,
+  overrideProvider,
+}: {
+  styleId: AreaCoveredMapStyleId;
+  theme: UiTheme;
+  viewMode: MapViewMode;
+  baseMapVisible: boolean;
+  overrideProvider?: MapProviderId;
+}): Promise<MapStyleSpecResult> {
+  const providerId = getConfiguredMapProvider(overrideProvider);
+
+  if (providerId === 'maptiler') {
+    const apiKey =
+      (typeof import.meta.env !== 'undefined'
+        ? import.meta.env.VITE_MAPTILER_API_KEY?.trim()
+        : '') || '';
+    if (!apiKey) {
+      return {
+        ready: false,
+        providerId,
+        providerLabel: 'MapTiler Cloud',
+        reason: 'missing-key',
+        message:
+          'VITE_MAP_PROVIDER is set to "maptiler" without VITE_MAPTILER_API_KEY configured.',
+        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
+      };
+    }
+
+    const styleSlug =
+      styleId === 'satellite'
+        ? 'hybrid'
+        : styleId === 'terrain'
+          ? 'outdoor-v2'
+          : styleId === 'street'
+            ? 'streets-v2'
+            : theme === 'dark'
+              ? 'dataviz-dark'
+              : 'dataviz-light';
+
+    try {
+      const remoteStyle = await fetchCachedStyle(
+        `https://api.maptiler.com/maps/${styleSlug}/style.json?key=${encodeURIComponent(apiKey)}`,
+      );
+      return {
+        ready: true,
+        providerId,
+        providerLabel: 'MapTiler Cloud',
+        style: adaptStyleForViewAndVisibility(
+          remoteStyle,
+          theme,
+          viewMode,
+          baseMapVisible,
+        ),
+        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
+      };
+    } catch (error) {
+      return {
+        ready: false,
+        providerId,
+        providerLabel: 'MapTiler Cloud',
+        reason: 'fetch-error',
+        message:
+          error instanceof Error
+            ? error.message
+            : `Unable to load MapTiler ${styleId} style.`,
+        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
+      };
+    }
+  }
+
+  if (providerId === 'custom') {
+    const hasEnv = typeof import.meta.env !== 'undefined';
+    const urlMap: Record<AreaCoveredMapStyleId, string> = {
+      default: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
+      street: (hasEnv ? import.meta.env.VITE_MAP_STYLE_STREET?.trim() : '') || '',
+      terrain: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
+      satellite: (hasEnv ? import.meta.env.VITE_MAP_STYLE_SATELLITE?.trim() : '') || '',
+    };
+    const targetUrl = urlMap[styleId];
+    if (!targetUrl) {
+      return {
+        ready: false,
+        providerId,
+        providerLabel: 'Custom Map Provider',
+        reason: 'missing-custom-url',
+        message: `Missing style URL environment variable for "${styleId}" style.`,
+        attributionItems: [OSM_ATTRIBUTION],
+      };
+    }
+
+    try {
+      const remoteStyle = await fetchCachedStyle(targetUrl);
+      return {
+        ready: true,
+        providerId,
+        providerLabel: 'Custom Map Provider',
+        style: adaptStyleForViewAndVisibility(
+          remoteStyle,
+          theme,
+          viewMode,
+          baseMapVisible,
+        ),
+        attributionItems: [OSM_ATTRIBUTION],
+      };
+    } catch (error) {
+      return {
+        ready: false,
+        providerId,
+        providerLabel: 'Custom Map Provider',
+        reason: 'fetch-error',
+        message:
+          error instanceof Error
+            ? error.message
+            : `Unable to fetch custom ${styleId} map style.`,
+        attributionItems: [OSM_ATTRIBUTION],
+      };
+    }
+  }
+
+  // Open provider: 4 genuinely distinct map presentations
+  if (styleId === 'satellite') {
+    return {
+      ready: true,
+      providerId: 'open',
+      providerLabel: 'Esri World Imagery + OpenFreeMap',
+      style: buildOpenSatelliteStyle(theme, viewMode, baseMapVisible, true),
+      attributionItems: [
+        ESRI_ATTRIBUTION,
+        OPENFREEMAP_ATTRIBUTION,
+        OSM_ATTRIBUTION,
+      ],
+    };
+  }
+
+  if (styleId === 'terrain') {
+    return {
+      ready: true,
+      providerId: 'open',
+      providerLabel: 'OpenFreeMap + AWS Terrain Hillshade',
+      style: buildOpenTerrainStyle(theme, viewMode, baseMapVisible),
+      attributionItems: [
+        TERRAIN_DEM_ATTRIBUTION,
+        OPENFREEMAP_ATTRIBUTION,
+        OSM_ATTRIBUTION,
+      ],
+    };
+  }
+
+  if (styleId === 'street') {
+    try {
+      const remoteStyle = await fetchCachedStyle(
+        'https://tiles.openfreemap.org/styles/liberty',
+      );
+      return {
+        ready: true,
+        providerId: 'open',
+        providerLabel: 'OpenFreeMap Liberty Streets',
+        style: adaptStyleForViewAndVisibility(
+          remoteStyle,
+          theme,
+          viewMode,
+          baseMapVisible,
+        ),
+        attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
+      };
+    } catch (error) {
+      return {
+        ready: false,
+        providerId: 'open',
+        providerLabel: 'OpenFreeMap Liberty Streets',
+        reason: 'fetch-error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Unable to load Street map style.',
+        attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
+      };
+    }
+  }
+
+  // "default": clean FIELD-I neutral base cartography (Dark slate or Light Positron)
+  try {
+    const defaultUrl =
+      theme === 'dark'
+        ? 'https://tiles.openfreemap.org/styles/dark'
+        : 'https://tiles.openfreemap.org/styles/positron';
+    const remoteStyle = await fetchCachedStyle(defaultUrl);
+    return {
+      ready: true,
+      providerId: 'open',
+      providerLabel: 'OpenFreeMap Standard Base',
+      style: adaptStyleForViewAndVisibility(
+        remoteStyle,
+        theme,
+        viewMode,
+        baseMapVisible,
+      ),
+      attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
+    };
+  } catch (error) {
+    return {
+      ready: false,
+      providerId: 'open',
+      providerLabel: 'OpenFreeMap Standard Base',
+      reason: 'fetch-error',
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Unable to load Default map style.',
+      attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
+    };
+  }
 }
 
 export async function resolveMapStyleSpec({

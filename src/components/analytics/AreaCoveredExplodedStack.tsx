@@ -16,20 +16,20 @@ import {
 import type { SessionRouteGeoJson } from '../../services/gpsRecording';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
 import type { HouseClusterGeoJson } from '../../services/houseClusters';
-import type { UiTheme } from '../../theme/tokens';
 
 export interface AreaCoveredExplodedStackProps {
   explodedMode: boolean;
+  pulledLayerId: ExplodedLayerId | null;
   projector: Wgs84MapProjector | null;
   projectedQuad: ProjectedGeoQuad | null;
   layerVisibility: Record<ExplodedLayerId, boolean>;
   focusedLayerId: ExplodedLayerId | null;
-  theme: UiTheme;
   routesGeoJson: SessionRouteGeoJson;
   networkGeoJson: NetworkStrengthGeoJson;
   houseClustersGeoJson: HouseClusterGeoJson;
   routeSegmentCount: number;
   houseClusterCount: number;
+  onPullOutLayer?: (layerId: ExplodedLayerId) => void;
   onSelectHouseCluster?: (featureId: string) => void;
 }
 
@@ -54,28 +54,32 @@ function resolveNetworkTierFill(tier: unknown): string {
 
 export function AreaCoveredExplodedStack({
   explodedMode,
+  pulledLayerId,
   projector,
   projectedQuad,
   layerVisibility,
   focusedLayerId,
-  theme,
   routesGeoJson,
   networkGeoJson,
   houseClustersGeoJson,
   routeSegmentCount,
   houseClusterCount,
+  onPullOutLayer,
   onSelectHouseCluster,
 }: AreaCoveredExplodedStackProps) {
-  if (!explodedMode || !projectedQuad || !projector) {
+  // In full-size pulled-out mode, render the real MapLibre layer natively without SVG plane overlays
+  if (!explodedMode || pulledLayerId !== null || !projectedQuad || !projector) {
     return null;
   }
 
-  const isDark = theme === 'dark';
   const viewportHeight =
     typeof window !== 'undefined' ? window.innerHeight : 844;
   const viewportWidth =
     typeof window !== 'undefined' ? window.innerWidth : 390;
-  const layerStepPx = computeExplodedLayerStepPx(viewportHeight);
+
+  // Full-screen Exploded Mode enjoys larger vertical separation than docked drawer mode
+  const baseStep = computeExplodedLayerStepPx(viewportHeight);
+  const layerStepPx = Math.min(44, Math.round(baseStep * 1.45));
 
   const groundCorners: readonly ScreenPoint[] = [
     projectedQuad.nw,
@@ -84,7 +88,15 @@ export function AreaCoveredExplodedStack({
     projectedQuad.sw,
   ];
 
-  // Layers 2..5 stacked cleanly above Layer 1 (Base Map at offset = 0)
+  // Dark #202124 void outside the WGS84 Base Map quad so Plane 1 cleanly frames live map imagery
+  const outerVoidMaskPath = [
+    `M 0 0 H ${viewportWidth} V ${viewportHeight} H 0 Z`,
+    `M ${groundCorners[0].x.toFixed(1)} ${groundCorners[0].y.toFixed(1)}`,
+    `L ${groundCorners[1].x.toFixed(1)} ${groundCorners[1].y.toFixed(1)}`,
+    `L ${groundCorners[2].x.toFixed(1)} ${groundCorners[2].y.toFixed(1)}`,
+    `L ${groundCorners[3].x.toFixed(1)} ${groundCorners[3].y.toFixed(1)} Z`,
+  ].join(' ');
+
   const stackedLayers = APPROVED_EXPLODED_LAYER_DEFINITIONS.filter(
     (layer) => layer.id !== 'base-map',
   );
@@ -135,34 +147,24 @@ export function AreaCoveredExplodedStack({
         )
       : [];
 
-  const strokePrimary = isDark
-    ? 'rgba(232, 234, 237, 0.56)'
-    : 'rgba(32, 33, 36, 0.52)';
-  const strokeSubtle = isDark
-    ? 'rgba(232, 234, 237, 0.2)'
-    : 'rgba(32, 33, 36, 0.18)';
-  const fillPlane = isDark
-    ? 'rgba(48, 49, 52, 0.24)'
-    : 'rgba(255, 255, 255, 0.34)';
-  const fillPlaneFocused = isDark
-    ? 'rgba(60, 64, 67, 0.42)'
-    : 'rgba(233, 236, 239, 0.54)';
-  const fgColor = isDark ? '#E8EAED' : '#202124';
-  const mutedLineColor = isDark ? '#9AA0A6' : '#5F6368';
-  const bgSurface = isDark ? '#303134' : '#FFFFFF';
-  const clusterFill = isDark ? '#3C4043' : '#202124';
-  const clusterText = '#E8EAED';
+  const strokePrimary = 'rgba(232, 234, 237, 0.56)';
+  const strokeSubtle = 'rgba(232, 234, 237, 0.2)';
+  const fillPlane = 'rgba(48, 49, 52, 0.34)';
+  const fillPlaneFocused = 'rgba(60, 64, 67, 0.54)';
+  const fgColor = '#E8EAED';
+  const mutedLineColor = '#9AA0A6';
+  const bgSurface = '#303134';
+  const clusterFill = '#3C4043';
 
   const getPlaneOpacity = (layerId: ExplodedLayerId): number => {
     if (!focusedLayerId) return 1;
-    return focusedLayerId === layerId ? 1 : 0.32;
+    return focusedLayerId === layerId ? 1 : 0.35;
   };
 
-  // Non-overlapping badge coordinates anchored to each visible plane's NW edge
   const visibleLayersForBadges = APPROVED_EXPLODED_LAYER_DEFINITIONS.map(
     (layer, idx) => ({
       layer,
-      stackIndex: idx, // 0 = base-map, 1..4 = upper planes
+      stackIndex: idx,
     }),
   ).filter((entry) => layerVisibility[entry.layer.id]);
 
@@ -177,10 +179,10 @@ export function AreaCoveredExplodedStack({
     >((acc, entry) => {
       const offsetY = -entry.stackIndex * layerStepPx;
       const rawX = projectedQuad.nw.x + 8;
-      const anchorX = Math.max(12, Math.min(viewportWidth - 236, rawX));
-      const maxBottomY = Math.max(180, viewportHeight - 250);
+      const anchorX = Math.max(14, Math.min(viewportWidth - 220, rawX));
+      const maxBottomY = Math.max(220, viewportHeight - 190);
       const rawY = Math.min(maxBottomY, projectedQuad.nw.y + offsetY - 12);
-      const minY = acc.length > 0 ? acc[acc.length - 1].anchorY + 25 : 74;
+      const minY = acc.length > 0 ? acc[acc.length - 1].anchorY + 28 : 74;
       const anchorY = Math.max(minY, rawY);
       acc.push({ layer: entry.layer, anchorX, anchorY });
       return acc;
@@ -189,28 +191,27 @@ export function AreaCoveredExplodedStack({
   const getLayerBadgeSublabel = (layerId: ExplodedLayerId): string => {
     switch (layerId) {
       case 'base-map':
-        return 'WGS84 ref';
+        return 'WGS84 surface';
       case 'users-per-neighbourhood':
         return 'No verified dataset';
       case 'routes':
         return routeSegmentCount > 0
           ? `${routeSegmentCount} ${routeSegmentCount === 1 ? 'track' : 'tracks'}`
-          : 'No routes';
+          : 'No tracks';
       case 'network-strength':
         return projectedNetworkPoints.length > 0
           ? `${projectedNetworkPoints.length} measured`
-          : 'No located data';
+          : 'No telemetry';
       case 'house-clusters': {
         const totalNodes = projectedHouseNodes.length;
         if (totalNodes === 0) return 'No P.U. obs';
         return houseClusterCount > 0
-          ? `${houseClusterCount} ${houseClusterCount === 1 ? 'cluster' : 'clusters'} · unverified`
-          : `${totalNodes} ungrouped P.U.`;
+          ? `${houseClusterCount} clusters · unverified`
+          : `${totalNodes} ungrouped`;
       }
     }
   };
 
-  // Thin network stem drop-lines when dense so geography stays clean
   const networkStemStride =
     projectedNetworkPoints.length > 48
       ? Math.ceil(projectedNetworkPoints.length / 48)
@@ -219,21 +220,35 @@ export function AreaCoveredExplodedStack({
   return (
     <div
       data-area-covered-exploded-stack
-      aria-label="Exploded Mode geographic spatial layers"
+      aria-label="Exploded Mode 5-layer geographic stack"
       className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
     >
       <svg className="h-full w-full" aria-hidden="true">
-        {/* Layer 1: Base Map ground boundary (zOffset = 0) */}
-        <polygon
-          points={pointsToAttr(groundCorners)}
-          fill="none"
-          stroke={strokePrimary}
-          strokeWidth={focusedLayerId === 'base-map' ? 1.8 : 1.2}
-          strokeDasharray="4 4"
-          opacity={getPlaneOpacity('base-map')}
+        {/* Dark #202124 spatial framing outside the live WGS84 Base Map quad */}
+        <path
+          d={outerVoidMaskPath}
+          fillRule="evenodd"
+          fill={layerVisibility['base-map'] ? 'rgba(32, 33, 36, 0.84)' : '#202124'}
         />
 
-        {/* Corner vertical alignment guides tying all separated planes to Base Map WGS84 corners */}
+        {/* Layer 1: Base Map ground boundary + clickable region */}
+        <polygon
+          points={pointsToAttr(groundCorners)}
+          fill={
+            layerVisibility['base-map']
+              ? 'transparent'
+              : 'rgba(48, 49, 52, 0.25)'
+          }
+          stroke={focusedLayerId === 'base-map' ? fgColor : strokePrimary}
+          strokeWidth={focusedLayerId === 'base-map' ? 2 : 1.4}
+          opacity={getPlaneOpacity('base-map')}
+          onClick={
+            onPullOutLayer ? () => onPullOutLayer('base-map') : undefined
+          }
+          className={onPullOutLayer ? 'pointer-events-auto cursor-pointer' : undefined}
+        />
+
+        {/* Corner vertical alignment guides tying all 5 planes to the same WGS84 extent */}
         {highestVisibleStackIndex > 0
           ? groundCorners.map((corner, idx) => (
               <line
@@ -244,12 +259,12 @@ export function AreaCoveredExplodedStack({
                 y2={corner.y - highestVisibleStackIndex * layerStepPx}
                 stroke={strokeSubtle}
                 strokeWidth={1}
-                strokeDasharray="2 3"
+                strokeDasharray="3 3"
               />
             ))
           : null}
 
-        {/* Layers 2..5 planes + projected WGS84 geometry */}
+        {/* Layers 2..5 physical geographic planes + aligned WGS84 features */}
         {stackedLayers.map((layer, idx) => {
           if (!layerVisibility[layer.id]) return null;
           const stackIndex = idx + 1;
@@ -261,15 +276,21 @@ export function AreaCoveredExplodedStack({
 
           return (
             <g key={layer.id} opacity={planeOpacity}>
-              {/* Layer plane boundary */}
               <polygon
                 points={pointsToAttr(shiftedCorners)}
                 fill={isFocused ? fillPlaneFocused : fillPlane}
                 stroke={isFocused ? fgColor : strokePrimary}
                 strokeWidth={isFocused ? 1.8 : 1.1}
+                onClick={
+                  onPullOutLayer ? () => onPullOutLayer(layer.id) : undefined
+                }
+                className={
+                  onPullOutLayer
+                    ? 'pointer-events-auto cursor-pointer'
+                    : undefined
+                }
               />
 
-              {/* Identical WGS84 3x3 graticule */}
               {projectedQuad.gridLines.map(([a, b], lineIdx) => {
                 const sa = offsetScreenPointVertical(a, stackIndex, layerStepPx);
                 const sb = offsetScreenPointVertical(b, stackIndex, layerStepPx);
@@ -286,7 +307,6 @@ export function AreaCoveredExplodedStack({
                 );
               })}
 
-              {/* Corner coordinate locks */}
               {shiftedCorners.map((pt, ptIdx) => (
                 <circle
                   key={`corner-${layer.id}-${ptIdx}`}
@@ -297,14 +317,27 @@ export function AreaCoveredExplodedStack({
                 />
               ))}
 
-              {/* Layer 3: Projected GPS Routes */}
+              {/* Layer 2: Users per Neighbourhood honest unavailable cue */}
+              {layer.id === 'users-per-neighbourhood' ? (
+                <text
+                  x={projectedQuad.center.x}
+                  y={projectedQuad.center.y - stackIndex * layerStepPx + 4}
+                  textAnchor="middle"
+                  fill="rgba(232, 234, 237, 0.56)"
+                  fontSize="10.5"
+                  fontWeight="500"
+                >
+                  No verified neighbourhood dataset
+                </text>
+              ) : null}
+
+              {/* Layer 3: Routes */}
               {layer.id === 'routes' ? (
                 <g data-exploded-layer="routes">
                   {projectedRoutes.map((route) => {
                     const isActive = route.sessionStatus === 'active';
                     return (
                       <g key={route.id}>
-                        {/* Drop anchors linking route start/end down to ground WGS84 coordinates */}
                         <line
                           x1={route.groundStart.x}
                           y1={route.groundStart.y}
@@ -326,7 +359,7 @@ export function AreaCoveredExplodedStack({
                         <polyline
                           points={pointsToAttr(route.points)}
                           fill="none"
-                          stroke={isDark ? 'rgba(32,33,36,0.85)' : 'rgba(255,255,255,0.8)'}
+                          stroke="rgba(32,33,36,0.88)"
                           strokeWidth={5}
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -368,7 +401,7 @@ export function AreaCoveredExplodedStack({
                 </g>
               ) : null}
 
-              {/* Layer 4: Projected Network Strength Measurements */}
+              {/* Layer 4: Network Strength */}
               {layer.id === 'network-strength' ? (
                 <g data-exploded-layer="network-strength">
                   {projectedNetworkPoints.map((pt, nIdx) => {
@@ -402,7 +435,7 @@ export function AreaCoveredExplodedStack({
                 </g>
               ) : null}
 
-              {/* Layer 5: Projected P.U.-based House Clusters */}
+              {/* Layer 5: House Clusters (P.U. observations only) */}
               {layer.id === 'house-clusters' ? (
                 <g data-exploded-layer="house-clusters">
                   {projectedHouseNodes.map((node) => {
@@ -444,11 +477,7 @@ export function AreaCoveredExplodedStack({
                           cy={node.elevated.y}
                           r={radius}
                           fill={
-                            isCluster
-                              ? clusterFill
-                              : isDark
-                                ? 'rgba(60, 64, 67, 0.45)'
-                                : 'rgba(233, 236, 239, 0.72)'
+                            isCluster ? clusterFill : 'rgba(60, 64, 67, 0.45)'
                           }
                           stroke={focusedNode ? fgColor : strokePrimary}
                           strokeWidth={focusedNode ? 2.6 : 1.8}
@@ -459,7 +488,7 @@ export function AreaCoveredExplodedStack({
                             x={node.elevated.x}
                             y={node.elevated.y + 4}
                             textAnchor="middle"
-                            fill={clusterText}
+                            fill="#E8EAED"
                             fontSize="11"
                             fontWeight="600"
                             fontFamily="'JetBrains Mono', monospace"
@@ -477,7 +506,7 @@ export function AreaCoveredExplodedStack({
         })}
       </svg>
 
-      {/* Interactive click targets for elevated House Cluster nodes in Exploded Mode */}
+      {/* Interactive hit targets for elevated House Cluster nodes */}
       {layerVisibility['house-clusters'] && onSelectHouseCluster
         ? projectedHouseNodes.map((node) => {
             const radius =
@@ -497,36 +526,41 @@ export function AreaCoveredExplodedStack({
                   width: `${radius * 2}px`,
                   height: `${radius * 2}px`,
                 }}
-                className="pointer-events-auto fixed rounded-full bg-transparent focus-visible:outline-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
+                className="pointer-events-auto fixed rounded-full bg-transparent focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
               />
             );
           })
         : null}
 
-      {/* Geographically anchored layer badges aligned to each plane's NW edge */}
+      {/* Interactive plane labels along NW edges (tapping expands/pulls out that layer) */}
       {placedBadges.map(({ layer, anchorX, anchorY }) => {
         const isFocused = focusedLayerId === layer.id;
         return (
-          <div
+          <button
             key={`exploded-badge-${layer.id}`}
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onPullOutLayer?.(layer.id);
+            }}
             style={{
               transform: `translate3d(${anchorX.toFixed(1)}px, ${anchorY.toFixed(1)}px, 0)`,
               opacity: getPlaneOpacity(layer.id),
             }}
-            className={`fixed top-0 left-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium leading-tight shadow-[var(--clipmax-shadow-control)] ${
+            className={`pointer-events-auto fixed top-0 left-0 inline-flex min-h-[26px] items-center gap-1.5 rounded-[8px] border px-2.5 py-0.5 text-[10.5px] font-medium leading-tight transition-colors ${
               isFocused
-                ? 'border-[var(--clipmax-fg-primary)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)]'
-                : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)]'
+                ? 'border-[rgba(232,234,237,0.72)] bg-[#3C4043] text-[#E8EAED]'
+                : 'border-[rgba(255,255,255,0.12)] bg-[#303134]/95 text-[#E8EAED] hover:bg-[#3C4043]'
             }`}
           >
-            <span className="font-mono-tabular text-[var(--clipmax-fg-muted)]">
+            <span className="font-mono-tabular text-[rgba(232,234,237,0.68)]">
               0{layer.order}
             </span>
             <span className="whitespace-nowrap">{layer.label}</span>
-            <span className="hidden text-[9.5px] text-[var(--clipmax-fg-muted)] min-[360px]:inline">
+            <span className="hidden text-[9.5px] text-[rgba(232,234,237,0.64)] min-[360px]:inline">
               · {getLayerBadgeSublabel(layer.id)}
             </span>
-          </div>
+          </button>
         );
       })}
     </div>

@@ -11,6 +11,10 @@ export {
   type AreaCoveredScreenProps,
 } from './AreaCoveredScreen';
 export {
+  ExplodedInspectionOverlay,
+  type ExplodedInspectionOverlayProps,
+} from './ExplodedInspectionOverlay';
+export {
   FourCornerExpandIcon,
   type FourCornerExpandIconProps,
 } from './FourCornerExpandIcon';
