@@ -3,6 +3,10 @@ export {
   type AnalyticsScreenProps,
 } from './AnalyticsScreen';
 export {
+  AreaCoveredExplodedStack,
+  type AreaCoveredExplodedStackProps,
+} from './AreaCoveredExplodedStack';
+export {
   AreaCoveredScreen,
   type AreaCoveredScreenProps,
 } from './AreaCoveredScreen';

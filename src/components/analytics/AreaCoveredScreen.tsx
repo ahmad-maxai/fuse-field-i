@@ -23,12 +23,12 @@ import {
 } from 'lucide-react';
 import {
   AREA_COVERED_MAP_STYLES,
-  AREA_COVERED_OVERLAY_OPTIONS,
   type AreaCoveredMapStyleId,
   type AreaCoveredOverlayId,
 } from '../../data/analyticsVisualFixtures';
 import {
   DEFAULT_MAP_CAMERA,
+  type ExplodedLayerId,
   type MapStyleId,
 } from '../../data/mapVisualConfig';
 import {
@@ -51,7 +51,17 @@ import {
 import type { DeviceLocationFix } from '../../services/locationService';
 import { resolveMapStyleSpec } from '../../services/mapProvider';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
+import {
+  projectGeoQuadFromMap,
+  resolveReferenceGeoBounds,
+  type ProjectedGeoQuad,
+  type SpatialGeoBounds,
+  type Wgs84MapProjector,
+} from '../../services/spatialLayers';
 import { readStoredUiTheme, type UiTheme } from '../../theme/tokens';
+import { ExplodedLayersDrawer } from '../map/ExplodedLayersDrawer';
+import { FloatingSurface } from '../ui';
+import { AreaCoveredExplodedStack } from './AreaCoveredExplodedStack';
 
 const BUNDLED_SATELLITE_BASE = '/assets/map/satellite-base.jpg';
 
@@ -273,10 +283,29 @@ export function AreaCoveredScreen({
     houseClusters: false,
     coverageAreas: true,
   });
+  const [baseMapVisible, setBaseMapVisible] = useState(true);
+  const [usersPerNeighbourhoodVisible, setUsersPerNeighbourhoodVisible] =
+    useState(true);
+  const [focusedLayerId, setFocusedLayerId] = useState<ExplodedLayerId | null>(
+    null,
+  );
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
   const [explodedMode, setExplodedMode] = useState(false);
   const [selectedFeature, setSelectedFeature] =
     useState<SelectedAreaSelection | null>(null);
+
+  const explodedLayerVisibility: Record<ExplodedLayerId, boolean> = useMemo(
+    () => ({
+      'base-map': baseMapVisible,
+      'users-per-neighbourhood': usersPerNeighbourhoodVisible,
+      routes: overlayVisibility.routes,
+      'network-strength': overlayVisibility.networkStrength,
+      'house-clusters': overlayVisibility.houseClusters,
+    }),
+    [baseMapVisible, usersPerNeighbourhoodVisible, overlayVisibility],
+  );
+
+  const effectiveBaseMapVisible = explodedMode ? baseMapVisible : true;
 
   const selectedPinId =
     selectedFeature?.kind === 'pin' ? selectedFeature.pin.id : null;
@@ -299,12 +328,16 @@ export function AreaCoveredScreen({
 
   const mapHostRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<MapLibreMap | null>(null);
+  const boundsRef = useRef<SpatialGeoBounds | null>(null);
   const styleSigRef = useRef('');
   const hasFittedInitialBoundsRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
   const [liveMapState, setLiveMapState] = useState<LiveMapState>('loading');
   const [fallbackImageFailed, setFallbackImageFailed] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [projectedQuad, setProjectedQuad] = useState<ProjectedGeoQuad | null>(
+    null,
+  );
 
   const coverageRef = useRef<VisitedAreaCellGeoJson>(
     analytics.coverageCellsGeoJson,
@@ -316,6 +349,7 @@ export function AreaCoveredScreen({
   const clustersRef = useRef<HouseClusterGeoJson>(interactiveClustersGeoJson);
   const pinsRef = useRef<FieldPinGeoJson>(interactivePinsGeoJson);
   const visibilityRef = useRef(overlayVisibility);
+  const explodedModeRef = useRef(explodedMode);
   const themeRef = useRef<UiTheme>(activeTheme);
   const analyticsRef = useRef(analytics);
 
@@ -325,6 +359,7 @@ export function AreaCoveredScreen({
   clustersRef.current = interactiveClustersGeoJson;
   pinsRef.current = interactivePinsGeoJson;
   visibilityRef.current = overlayVisibility;
+  explodedModeRef.current = explodedMode;
   themeRef.current = activeTheme;
   analyticsRef.current = analytics;
 
@@ -354,9 +389,57 @@ export function AreaCoveredScreen({
     180,
   );
 
+  const selectClusterByFeatureId = useCallback((featureId: string) => {
+    const clusterItem = findInspectableHouseClusterItem(
+      analyticsRef.current.houseClustersResult,
+      featureId,
+    );
+    if (!clusterItem) return;
+    if (clusterItem.kind === 'ungrouped-observation') {
+      setSelectedFeature({
+        kind: 'cluster',
+        featureId,
+        label: `Ungrouped P.U. (~${clusterItem.estimatedCount} unverified)`,
+        sublabel: clusterItem.reasonLabel,
+      });
+    } else {
+      setSelectedFeature({
+        kind: 'cluster',
+        featureId,
+        label: `${clusterItem.puObservationCount} P.U. obs`,
+        sublabel: `~${clusterItem.estimatedPuTotal} est. (unverified)`,
+      });
+    }
+  }, []);
+
+  const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    const nextBounds = resolveReferenceGeoBounds(
+      center.lng,
+      center.lat,
+      zoom,
+      boundsRef.current,
+    );
+    boundsRef.current = nextBounds;
+    setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+  }, []);
+
+  const mapProjector: Wgs84MapProjector | null = useMemo(() => {
+    if (!mapReady || !projectedQuad || !mapInstanceRef.current) return null;
+    const instance = mapInstanceRef.current;
+    return {
+      project: (lngLat: [number, number]) => {
+        const pt = instance.project(lngLat);
+        return { x: pt.x, y: pt.y };
+      },
+    };
+  }, [mapReady, projectedQuad]);
+
   const syncAllMapLayers = useCallback((map: MapLibreMap) => {
     const isLight = themeRef.current === 'light';
     const vis = visibilityRef.current;
+    const isExploded = explodedModeRef.current;
 
     // 1. Coverage Polygons (real 200m visited WGS84 cells)
     const covVis = vis.coverageAreas ? 'visible' : 'none';
@@ -380,11 +463,16 @@ export function AreaCoveredScreen({
         layout: { visibility: covVis },
         paint: {
           'fill-color': isLight ? '#202124' : '#E8EAED',
-          'fill-opacity': isLight ? 0.14 : 0.16,
+          'fill-opacity': isExploded ? 0.08 : isLight ? 0.14 : 0.16,
         },
       });
     } else {
       map.setLayoutProperty(AC_COVERAGE_FILL_LAYER_ID, 'visibility', covVis);
+      map.setPaintProperty(
+        AC_COVERAGE_FILL_LAYER_ID,
+        'fill-opacity',
+        isExploded ? 0.08 : isLight ? 0.14 : 0.16,
+      );
     }
 
     if (!map.getLayer(AC_COVERAGE_OUTLINE_LAYER_ID)) {
@@ -397,15 +485,20 @@ export function AreaCoveredScreen({
           'line-color': isLight ? '#202124' : '#E8EAED',
           'line-width': 1.2,
           'line-dasharray': [2, 2],
-          'line-opacity': 0.55,
+          'line-opacity': isExploded ? 0.25 : 0.55,
         },
       });
     } else {
       map.setLayoutProperty(AC_COVERAGE_OUTLINE_LAYER_ID, 'visibility', covVis);
+      map.setPaintProperty(
+        AC_COVERAGE_OUTLINE_LAYER_ID,
+        'line-opacity',
+        isExploded ? 0.25 : 0.55,
+      );
     }
 
-    // 2. GPS Routes
-    const routeVis = vis.routes ? 'visible' : 'none';
+    // 2. GPS Routes (rendered flat only when NOT in Exploded Mode to avoid double-drawing under elevated routes plane)
+    const routeVis = !isExploded && vis.routes ? 'visible' : 'none';
     const routesSource = map.getSource(AC_ROUTES_SOURCE_ID) as
       | { setData?: (d: SessionRouteGeoJson) => void }
       | undefined;
@@ -549,8 +642,8 @@ export function AreaCoveredScreen({
       map.setLayoutProperty(AC_ROUTES_POINTS_LAYER_ID, 'visibility', routeVis);
     }
 
-    // 3. Network Strength Measurements
-    const netVis = vis.networkStrength ? 'visible' : 'none';
+    // 3. Network Strength Measurements (flat only when NOT in Exploded Mode)
+    const netVis = !isExploded && vis.networkStrength ? 'visible' : 'none';
     const netSource = map.getSource(AC_NETWORK_SOURCE_ID) as
       | { setData?: (d: NetworkStrengthGeoJson) => void }
       | undefined;
@@ -620,8 +713,8 @@ export function AreaCoveredScreen({
       );
     }
 
-    // 4. House Clusters (P.U. observation counts only)
-    const clusterVis = vis.houseClusters ? 'visible' : 'none';
+    // 4. House Clusters (P.U. observation counts only — neutral FIELD-I palette, flat only when NOT in Exploded Mode)
+    const clusterVis = !isExploded && vis.houseClusters ? 'visible' : 'none';
     const clusterSource = map.getSource(AC_CLUSTERS_SOURCE_ID) as
       | { setData?: (d: HouseClusterGeoJson) => void }
       | undefined;
@@ -634,10 +727,17 @@ export function AreaCoveredScreen({
       });
     }
 
-    const clusterFill = isLight ? '#1D4ED8' : '#2563EB';
-    const clusterStrokeBase = isLight ? '#FFFFFF' : '#202124';
-    const singleStroke = isLight ? '#1D4ED8' : '#60A5FA';
-    const ungroupedStroke = isLight ? '#B45309' : '#FBBF24';
+    const clusterFill = isLight ? '#202124' : '#3C4043';
+    const clusterStrokeBase = isLight ? '#FFFFFF' : '#E8EAED';
+    const singleFill = isLight
+      ? 'rgba(32, 33, 36, 0.12)'
+      : 'rgba(232, 234, 237, 0.16)';
+    const singleStroke = isLight ? '#3C4043' : '#E8EAED';
+    const ungroupedFill = isLight
+      ? 'rgba(95, 99, 104, 0.12)'
+      : 'rgba(154, 160, 166, 0.16)';
+    const ungroupedStroke = isLight ? '#5F6368' : '#9AA0A6';
+    const focusBorder = isLight ? '#202124' : '#FFFFFF';
 
     if (!map.getLayer(AC_CLUSTERS_SINGLE_LAYER_ID)) {
       map.addLayer({
@@ -648,9 +748,7 @@ export function AreaCoveredScreen({
         layout: { visibility: clusterVis },
         paint: {
           'circle-radius': ['case', ['get', 'isFocused'], 14, 11.5],
-          'circle-color': isLight
-            ? 'rgba(29, 78, 216, 0.14)'
-            : 'rgba(96, 165, 250, 0.18)',
+          'circle-color': singleFill,
           'circle-stroke-color': singleStroke,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 2.8, 1.9],
           'circle-opacity': 0.95,
@@ -673,9 +771,7 @@ export function AreaCoveredScreen({
         layout: { visibility: clusterVis },
         paint: {
           'circle-radius': ['case', ['get', 'isFocused'], 13.5, 11],
-          'circle-color': isLight
-            ? 'rgba(180, 83, 9, 0.12)'
-            : 'rgba(251, 191, 36, 0.14)',
+          'circle-color': ungroupedFill,
           'circle-stroke-color': ungroupedStroke,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 2.6, 1.8],
           'circle-opacity': 0.92,
@@ -707,10 +803,10 @@ export function AreaCoveredScreen({
           'circle-stroke-color': [
             'case',
             ['get', 'isFocused'],
-            '#FACC15',
+            focusBorder,
             clusterStrokeBase,
           ],
-          'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2.2],
+          'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2],
           'circle-opacity': 0.94,
         },
       });
@@ -737,8 +833,8 @@ export function AreaCoveredScreen({
           'text-ignore-placement': true,
         },
         paint: {
-          'text-color': '#FFFFFF',
-          'text-halo-color': 'rgba(15, 23, 42, 0.35)',
+          'text-color': '#E8EAED',
+          'text-halo-color': 'rgba(32, 33, 36, 0.5)',
           'text-halo-width': 0.8,
         },
       });
@@ -750,7 +846,7 @@ export function AreaCoveredScreen({
       );
     }
 
-    // 5. Recorded Pins
+    // 5. Recorded Pins (dimmed on ground during Exploded Mode so elevated layers stay primary)
     const pinsVis = vis.recordedPins ? 'visible' : 'none';
     const pinsSource = map.getSource(AC_PINS_SOURCE_ID) as
       | { setData?: (d: FieldPinGeoJson) => void }
@@ -768,6 +864,7 @@ export function AreaCoveredScreen({
     const bg = isLight ? '#FFFFFF' : '#202124';
     const obsFill = isLight ? '#3C4043' : '#9AA0A6';
     const qcFill = isLight ? '#202124' : '#E8EAED';
+    const pinOpacity = isExploded ? 0.35 : 1;
 
     if (!map.getLayer(AC_PINS_WAYPOINT_LAYER_ID)) {
       map.addLayer({
@@ -781,10 +878,18 @@ export function AreaCoveredScreen({
           'circle-color': bg,
           'circle-stroke-color': fg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
+          'circle-opacity': pinOpacity,
+          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
       map.setLayoutProperty(AC_PINS_WAYPOINT_LAYER_ID, 'visibility', pinsVis);
+      map.setPaintProperty(AC_PINS_WAYPOINT_LAYER_ID, 'circle-opacity', pinOpacity);
+      map.setPaintProperty(
+        AC_PINS_WAYPOINT_LAYER_ID,
+        'circle-stroke-opacity',
+        pinOpacity,
+      );
     }
 
     if (!map.getLayer(AC_PINS_OBSERVATION_LAYER_ID)) {
@@ -799,6 +904,8 @@ export function AreaCoveredScreen({
           'circle-color': obsFill,
           'circle-stroke-color': bg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3, 2],
+          'circle-opacity': pinOpacity,
+          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
@@ -806,6 +913,16 @@ export function AreaCoveredScreen({
         AC_PINS_OBSERVATION_LAYER_ID,
         'visibility',
         pinsVis,
+      );
+      map.setPaintProperty(
+        AC_PINS_OBSERVATION_LAYER_ID,
+        'circle-opacity',
+        pinOpacity,
+      );
+      map.setPaintProperty(
+        AC_PINS_OBSERVATION_LAYER_ID,
+        'circle-stroke-opacity',
+        pinOpacity,
       );
     }
 
@@ -821,6 +938,8 @@ export function AreaCoveredScreen({
           'circle-color': qcFill,
           'circle-stroke-color': bg,
           'circle-stroke-width': ['case', ['get', 'isFocused'], 3.5, 2.5],
+          'circle-opacity': pinOpacity,
+          'circle-stroke-opacity': pinOpacity,
         },
       });
     } else {
@@ -828,6 +947,16 @@ export function AreaCoveredScreen({
         AC_PINS_QUICK_CAPTURE_LAYER_ID,
         'visibility',
         pinsVis,
+      );
+      map.setPaintProperty(
+        AC_PINS_QUICK_CAPTURE_LAYER_ID,
+        'circle-opacity',
+        pinOpacity,
+      );
+      map.setPaintProperty(
+        AC_PINS_QUICK_CAPTURE_LAYER_ID,
+        'circle-stroke-opacity',
+        pinOpacity,
       );
     }
   }, []);
@@ -869,7 +998,7 @@ export function AreaCoveredScreen({
           [bounds.east, bounds.north],
         ],
         {
-          padding: { top: 64, right: 32, bottom: 44, left: 32 },
+          padding: { top: 88, right: 32, bottom: 230, left: 32 },
           maxZoom: 16.5,
           duration: immediate ? 0 : 350,
         },
@@ -924,6 +1053,12 @@ export function AreaCoveredScreen({
         if (disposed || !instance) return;
         setMapReady(true);
         fitMapToCoverageBounds(instance, true);
+        syncProjectedGeometry(instance);
+      };
+
+      const handleMoveOrResize = () => {
+        if (disposed || !instance) return;
+        syncProjectedGeometry(instance);
       };
 
       const handleIdle = () => {
@@ -961,7 +1096,7 @@ export function AreaCoveredScreen({
             queryLayers.push(AC_PINS_WAYPOINT_LAYER_ID);
           }
         }
-        if (visibilityRef.current.houseClusters) {
+        if (!explodedModeRef.current && visibilityRef.current.houseClusters) {
           if (instance.getLayer(AC_CLUSTERS_CIRCLES_LAYER_ID)) {
             queryLayers.push(AC_CLUSTERS_CIRCLES_LAYER_ID);
           }
@@ -1000,38 +1135,21 @@ export function AreaCoveredScreen({
 
         const featureId = top.properties?.featureId;
         if (typeof featureId === 'string') {
-          const clusterItem = findInspectableHouseClusterItem(
-            analyticsRef.current.houseClustersResult,
-            featureId,
-          );
-          if (clusterItem) {
-            if (clusterItem.kind === 'ungrouped-observation') {
-              setSelectedFeature({
-                kind: 'cluster',
-                featureId,
-                label: `Ungrouped P.U. (~${clusterItem.estimatedCount} unverified)`,
-                sublabel: clusterItem.reasonLabel,
-              });
-            } else {
-              setSelectedFeature({
-                kind: 'cluster',
-                featureId,
-                label: `${clusterItem.puObservationCount} P.U. obs`,
-                sublabel: `~${clusterItem.estimatedPuTotal} est. (unverified)`,
-              });
-            }
-            return;
-          }
+          selectClusterByFeatureId(featureId);
+          return;
         }
 
         setSelectedFeature(null);
       };
 
       instance.on('load', handleLoad);
+      instance.on('move', handleMoveOrResize);
+      instance.on('resize', handleMoveOrResize);
       instance.on('idle', handleIdle);
       instance.on('error', handleError);
       instance.on('click', handleInteractiveClick);
       setMapReady(true);
+      syncProjectedGeometry(instance);
     } catch {
       if (!disposed) {
         setLiveMapState('fallback');
@@ -1061,14 +1179,14 @@ export function AreaCoveredScreen({
 
     let cancelled = false;
     const providerStyle = mapAreaStyleToProviderStyle(mapStyle);
-    const sig = `${providerStyle}:${activeTheme}:${viewMode}:${retryNonce}`;
+    const sig = `${providerStyle}:${activeTheme}:${viewMode}:${effectiveBaseMapVisible}:${retryNonce}`;
     if (styleSigRef.current === sig) return;
 
     resolveMapStyleSpec({
       styleId: providerStyle,
       theme: activeTheme,
       viewMode,
-      baseMapVisible: true,
+      baseMapVisible: effectiveBaseMapVisible,
     }).then((result) => {
       if (cancelled || !mapInstanceRef.current) return;
       if (!result.ready) {
@@ -1090,6 +1208,7 @@ export function AreaCoveredScreen({
         if (!hasFittedInitialBoundsRef.current) {
           fitMapToCoverageBounds(map, true);
         }
+        syncProjectedGeometry(map);
         setLiveMapState('ready');
       });
     });
@@ -1101,10 +1220,12 @@ export function AreaCoveredScreen({
     mapStyle,
     activeTheme,
     viewMode,
+    effectiveBaseMapVisible,
     mapReady,
     retryNonce,
     syncAllMapLayers,
     fitMapToCoverageBounds,
+    syncProjectedGeometry,
   ]);
 
   // Keep live GeoJSON data and visibility synchronized when data or toggles change
@@ -1112,28 +1233,32 @@ export function AreaCoveredScreen({
     const map = mapInstanceRef.current;
     if (!map || !mapReady || !map.isStyleLoaded()) return;
     syncAllMapLayers(map);
+    syncProjectedGeometry(map);
   }, [
     mapReady,
     syncAllMapLayers,
+    syncProjectedGeometry,
     analytics,
     overlayVisibility,
+    explodedMode,
     interactivePinsGeoJson,
     interactiveClustersGeoJson,
     activeTheme,
   ]);
 
-  // Sync 2D Flat / 3D Tilt / Exploded camera pitch
+  // Sync 2D Flat / 3D Tilt consistently (without overriding user 2D/3D choice during Exploded Mode)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
-    const targetPitch = explodedMode ? 52 : viewMode === '3d' ? 48 : 0;
+    const targetPitch = viewMode === '3d' ? 50 : 0;
     if (Math.abs(map.getPitch() - targetPitch) < 1) return;
     map.easeTo({ pitch: targetPitch, duration: 280, essential: true });
-  }, [viewMode, explodedMode, mapReady]);
+  }, [viewMode, mapReady]);
 
   const handleResetOrientation = useCallback(() => {
     setViewMode('2d');
     setExplodedMode(false);
+    setFocusedLayerId(null);
     const map = mapInstanceRef.current;
     if (map && mapReady) {
       map.easeTo({ bearing: 0, pitch: 0, duration: 260, essential: true });
@@ -1164,6 +1289,44 @@ export function AreaCoveredScreen({
     }));
   }
 
+  function handleToggleExplodedLayer(layerId: ExplodedLayerId) {
+    switch (layerId) {
+      case 'base-map':
+        setBaseMapVisible((prev) => !prev);
+        break;
+      case 'users-per-neighbourhood':
+        setUsersPerNeighbourhoodVisible((prev) => !prev);
+        break;
+      case 'routes':
+        toggleOverlay('routes');
+        break;
+      case 'network-strength':
+        toggleOverlay('networkStrength');
+        break;
+      case 'house-clusters':
+        toggleOverlay('houseClusters');
+        break;
+    }
+  }
+
+  function handleToggleExplodedMode() {
+    setExplodedMode((prev) => {
+      const next = !prev;
+      if (next) {
+        // Reveal spatial analytics layers in Exploded Mode while preserving manual edits afterward
+        setOverlayVisibility((vis) => ({
+          ...vis,
+          routes: true,
+          networkStrength: true,
+          houseClusters: true,
+        }));
+      } else {
+        setFocusedLayerId(null);
+      }
+      return next;
+    });
+  }
+
   function handleMapContainerClick() {
     if (activeToolbar !== 'none') {
       setActiveToolbar('none');
@@ -1181,9 +1344,8 @@ export function AreaCoveredScreen({
             ? 'brightness-[0.72] contrast-[1.08] saturate-[0.78]'
             : 'brightness-[0.92] contrast-[1.05] saturate-[0.9]';
 
-  const fallbackTilt = explodedMode
-    ? 'perspective(900px) rotateX(24deg) scale(1.12)'
-    : viewMode === '3d'
+  const fallbackTilt =
+    viewMode === '3d'
       ? 'perspective(900px) rotateX(18deg) scale(1.1)'
       : undefined;
 
@@ -1194,7 +1356,7 @@ export function AreaCoveredScreen({
 
   const transitionConfig = shouldReduceMotion
     ? { duration: 0.05 }
-    : { duration: 0.21, ease: 'easeOut' as const };
+    : { duration: 0.19, ease: 'easeOut' as const };
 
   const lastActivityValue = formatLastActivityLabel(
     analytics.lastActivityAt,
@@ -1209,169 +1371,153 @@ export function AreaCoveredScreen({
       return selectedFeature.label;
     }
     if (analytics.totalPinsCount > 0) {
-      return `${analytics.totalPinsCount} ${analytics.totalPinsCount === 1 ? 'pin' : 'pins'} · Tap map`;
+      return `${analytics.totalPinsCount} ${analytics.totalPinsCount === 1 ? 'pin' : 'pins'}`;
     }
-    return 'No selection';
+    return 'None';
   }, [selectedFeature, analytics.totalPinsCount]);
+
+  const explodedDrawerSublabels: Partial<Record<ExplodedLayerId, string>> =
+    useMemo(() => {
+      const clusterCount = analytics.houseClustersResult.clusters.length;
+      const netCount = analytics.filteredNetworkGeoJson.features.length;
+      const puCount = analytics.totalPuObservationCount;
+      return {
+        'base-map': 'WGS84 coordinate reference surface',
+        'users-per-neighbourhood': 'No verified dataset loaded',
+        routes:
+          analytics.totalRouteSegmentCount > 0
+            ? `${analytics.totalRouteSegmentCount} recorded GPS ${analytics.totalRouteSegmentCount === 1 ? 'track' : 'tracks'}`
+            : 'No recorded GPS routes',
+        'network-strength':
+          netCount > 0
+            ? `${netCount} located ${netCount === 1 ? 'measurement' : 'measurements'}`
+            : 'No located network telemetry',
+        'house-clusters':
+          puCount > 0
+            ? `${clusterCount} ${clusterCount === 1 ? 'cluster' : 'clusters'} · ${puCount} P.U. obs (unverified)`
+            : 'No P.U. observations recorded',
+      };
+    }, [analytics]);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Area Covered"
-      className="fixed inset-0 z-40 flex flex-col items-center justify-start bg-black/50 pt-[calc(var(--safe-top)+12px)] pb-[calc(var(--safe-bottom)+12px)] pl-[calc(var(--safe-left)+12px)] pr-[calc(var(--safe-right)+12px)] min-[412px]:p-[calc(16px)] backdrop-blur-[2px]"
+      data-area-covered-screen
+      className="fixed inset-0 z-40 overflow-hidden bg-[var(--clipmax-bg-main)] text-[var(--clipmax-fg-primary)]"
     >
-      <motion.section
-        data-area-covered-panel
-        initial={
-          shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.985 }
-        }
-        animate={
-          shouldReduceMotion
-            ? { opacity: 1, transition: { duration: 0.14 } }
-            : {
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
-              }
-        }
-        exit={
-          shouldReduceMotion
-            ? { opacity: 0, transition: { duration: 0.12 } }
-            : { opacity: 0, y: 8, scale: 0.985, transition: { duration: 0.14 } }
-        }
-        className="squircle-panel flex h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-24px)] min-[412px]:h-[calc(100dvh-var(--safe-top)-var(--safe-bottom)-32px)] w-full max-w-[440px] flex-col overflow-hidden border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
+      {/* Edge-to-Edge Full-Screen Interactive Map Canvas */}
+      <div
+        data-area-covered-map-region
+        onClick={handleMapContainerClick}
+        className="relative h-full w-full overflow-hidden bg-[var(--clipmax-bg-main)]"
       >
-        {/* Expansive Map Region */}
-        <div
-          data-area-covered-map-region
-          onClick={handleMapContainerClick}
-          className="relative min-h-0 flex-1 w-full overflow-hidden bg-[var(--clipmax-bg-main)]"
-        >
-          {/* Real MapLibre GL JS Canvas */}
-          <div className="pointer-events-auto absolute inset-0 z-0 h-full w-full overflow-hidden">
-            <div
-              ref={mapHostRef}
-              aria-label="Interactive coverage map"
-              className="h-full w-full"
-            />
-          </div>
-
-          {/* Safe bundled base imagery shown only if live map tiles/WebGL are unavailable */}
-          {liveMapState !== 'ready' ? (
-            <div
-              data-area-covered-fallback-map
-              className="pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-[var(--clipmax-bg-main)]"
-            >
-              {!fallbackImageFailed ? (
-                <div
-                  className={`h-full w-full transition-[filter,transform] duration-300 ease-out ${fallbackFilterClass}`}
-                  style={{
-                    transform: fallbackTilt,
-                    transformOrigin: '50% 60%',
-                  }}
-                >
-                  <img
-                    src={BUNDLED_SATELLITE_BASE}
-                    alt="Coverage base imagery"
-                    referrerPolicy="no-referrer"
-                    onError={() => setFallbackImageFailed(true)}
-                    className="h-full w-full object-cover select-none"
-                  />
-                </div>
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-[var(--clipmax-fg-muted)]">
-                  <MapPin
-                    className="h-7 w-7 opacity-60"
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                  <p className="text-[13px] font-medium text-[var(--clipmax-fg-primary)]">
-                    Map imagery unavailable
-                  </p>
-                  <p className="text-[11.5px] leading-relaxed">
-                    Check your network connection or retry loading live map tiles.
-                  </p>
-                </div>
-              )}
-
-              <div
-                aria-hidden="true"
-                className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 via-black/22 to-transparent"
-              />
-            </div>
-          ) : null}
-
-          {/* Exploded Mode Layer Stack Readout (live feature counts) */}
-          {explodedMode ? (
-            <div
-              data-area-covered-exploded-planes
-              className="pointer-events-none absolute inset-x-4 bottom-12 z-[3] flex flex-col gap-1.5"
-            >
-              {AREA_COVERED_OVERLAY_OPTIONS.map((layer, index) => {
-                const countLabel =
-                  layer.id === 'routes'
-                    ? `${analytics.totalRouteSegmentCount} seg`
-                    : layer.id === 'recordedPins'
-                      ? `${analytics.totalPinsCount} pins`
-                      : layer.id === 'networkStrength'
-                        ? `${analytics.filteredNetworkGeoJson.features.length} fixes`
-                        : layer.id === 'houseClusters'
-                          ? `${analytics.filteredHouseClustersGeoJson.features.length} nodes`
-                          : `${analytics.areasVisitedCount} areas`;
-                return (
-                  <div
-                    key={layer.id}
-                    className="flex items-center justify-between rounded-[10px] border border-[rgba(255,255,255,0.16)] bg-[#202124]/85 px-3 py-1.5 backdrop-blur-sm"
-                  >
-                    <span className="font-mono-tabular text-[10px] font-medium text-[#9AA0A6]">
-                      Layer {index + 1} · {countLabel}
-                    </span>
-                    <span className="text-[11.5px] font-medium text-[#E8EAED]">
-                      {layer.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {/* Top legibility scrim */}
+        <div className="pointer-events-auto absolute inset-0 z-0 h-full w-full overflow-hidden">
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-gradient-to-b from-[#202124]/65 via-[#202124]/25 to-transparent"
+            ref={mapHostRef}
+            aria-label="Interactive coverage map"
+            className="h-full w-full"
           />
+        </div>
 
-          {/* Floating Header */}
-          <header
-            data-area-covered-header
-            className="pointer-events-none absolute inset-x-0 top-0 z-20 grid grid-cols-[44px_1fr_44px] items-center px-3.5 pt-3.5 pb-2"
+        {/* Bundled base imagery shown only if live map tiles/WebGL are unavailable */}
+        {liveMapState !== 'ready' && effectiveBaseMapVisible ? (
+          <div
+            data-area-covered-fallback-map
+            className="pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-[var(--clipmax-bg-main)]"
           >
+            {!fallbackImageFailed ? (
+              <div
+                className={`h-full w-full transition-[filter,transform] duration-300 ease-out ${fallbackFilterClass}`}
+                style={{
+                  transform: fallbackTilt,
+                  transformOrigin: '50% 60%',
+                }}
+              >
+                <img
+                  src={BUNDLED_SATELLITE_BASE}
+                  alt="Coverage base imagery"
+                  referrerPolicy="no-referrer"
+                  onError={() => setFallbackImageFailed(true)}
+                  className="h-full w-full object-cover select-none"
+                />
+              </div>
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-[var(--clipmax-fg-muted)]">
+                <MapPin
+                  className="h-7 w-7 opacity-60"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <p className="text-[13px] font-medium text-[var(--clipmax-fg-primary)]">
+                  Map imagery unavailable
+                </p>
+                <p className="text-[11.5px] leading-relaxed">
+                  Check your network connection or retry loading live map tiles.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* 5-Layer WGS84-Aligned Exploded Mode Visualization */}
+        <AreaCoveredExplodedStack
+          explodedMode={explodedMode}
+          projector={mapProjector}
+          projectedQuad={projectedQuad}
+          layerVisibility={explodedLayerVisibility}
+          focusedLayerId={focusedLayerId}
+          theme={activeTheme}
+          routesGeoJson={analytics.filteredRoutesGeoJson}
+          networkGeoJson={analytics.filteredNetworkGeoJson}
+          houseClustersGeoJson={interactiveClustersGeoJson}
+          routeSegmentCount={analytics.totalRouteSegmentCount}
+          houseClusterCount={analytics.houseClustersResult.clusters.length}
+          onSelectHouseCluster={selectClusterByFeatureId}
+        />
+
+        {/* Floating Header: Circular Back CTA (upper-left) + Centered Area Covered Title Pill */}
+        <header data-area-covered-header>
+          <div className="fixed z-20 safe-top-offset safe-left-offset">
             <button
               type="button"
               data-testid="area-covered-back"
               aria-label="Back to Analytics"
               onClick={onBack}
-              className="circle-control pointer-events-auto flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[rgba(255,255,255,0.14)] bg-[#303134]/95 text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.32)] transition-colors duration-150 hover:bg-[#3C4043] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+              className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] items-center justify-center border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)]"
             >
-              <ArrowLeft className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+              <ArrowLeft
+                className="h-5 w-5"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
             </button>
+          </div>
 
-            <h1 className="truncate px-2 text-center text-[17px] font-semibold leading-tight text-[#E8EAED] drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
-              Area Covered
-            </h1>
+          <div className="pointer-events-none fixed inset-x-0 z-20 flex justify-center safe-top-offset">
+            <div className="pointer-events-auto inline-flex h-[44px] max-w-[calc(100vw-136px)] items-center justify-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-5 shadow-[var(--clipmax-shadow-control)]">
+              <h1 className="truncate text-[15px] font-semibold leading-none tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
+                Area Covered
+              </h1>
+            </div>
+          </div>
+        </header>
+      </div>
 
-            <span aria-hidden="true" className="h-[44px] w-[44px] shrink-0" />
-          </header>
-
-          {/* Bottom Map Status Bar */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 px-3 pb-2.5">
+      {/* Bottom Floating Dock: Attribution/Selection Chips + Exploded Layers Drawer + Continuous Coverage Summary Panel */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding">
+        {/* Compact Status / Selection Strip above dock */}
+        {liveMapState === 'loading' ||
+        liveMapState === 'fallback' ||
+        !hasAnyGeoData ||
+        selectedFeature ? (
+          <div className="mb-2 flex w-full max-w-[480px] flex-wrap items-center justify-between gap-2 px-0.5">
             {liveMapState === 'loading' ? (
               <div
                 role="status"
                 aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.14)] bg-[#202124]/82 px-2.5 py-1 text-[11px] font-medium text-[#E8EAED] backdrop-blur-sm"
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]"
               >
                 <Loader2
                   className="h-3 w-3 animate-spin"
@@ -1388,7 +1534,7 @@ export function AreaCoveredScreen({
                   setFallbackImageFailed(false);
                   setRetryNonce((n) => n + 1);
                 }}
-                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.16)] bg-[#202124]/82 px-2.5 py-1 text-[11px] font-medium text-[#E8EAED] backdrop-blur-sm transition-colors hover:bg-[#303134]"
+                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] transition-colors hover:bg-[var(--clipmax-surface-primary)]"
               >
                 <RefreshCw
                   className="h-3 w-3 shrink-0"
@@ -1401,34 +1547,66 @@ export function AreaCoveredScreen({
               <span aria-hidden="true" />
             )}
 
-            {!hasAnyGeoData ? (
-              <span className="truncate rounded-full border border-[rgba(255,255,255,0.14)] bg-[#202124]/82 px-2.5 py-1 text-[10.5px] font-medium text-[#E8EAED] backdrop-blur-sm">
+            {selectedFeature ? (
+              <div className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] py-1 pr-1.5 pl-3 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]">
+                <span className="font-mono-tabular truncate">
+                  {selectedFeature.kind === 'pin'
+                    ? `${selectedFeature.pin.title} · ${selectedFeature.pin.latitude.toFixed(5)}, ${selectedFeature.pin.longitude.toFixed(5)}`
+                    : `${selectedFeature.label} · ${selectedFeature.sublabel}`}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear map selection"
+                  onClick={() => setSelectedFeature(null)}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--clipmax-fg-muted)] hover:bg-[var(--clipmax-surface-primary)] hover:text-[var(--clipmax-fg-primary)]"
+                >
+                  <X className="h-3 w-3" strokeWidth={2.2} />
+                </button>
+              </div>
+            ) : !hasAnyGeoData ? (
+              <span className="truncate rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[10.5px] font-medium text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
                 No recorded geographic coverage yet
-              </span>
-            ) : selectedFeature?.kind === 'pin' ? (
-              <span className="font-mono-tabular truncate rounded-full border border-[rgba(255,255,255,0.16)] bg-[#202124]/88 px-2.5 py-1 text-[10.5px] font-medium text-[#E8EAED] backdrop-blur-sm">
-                {selectedFeature.pin.latitude.toFixed(5)},{' '}
-                {selectedFeature.pin.longitude.toFixed(5)}
-              </span>
-            ) : selectedFeature?.kind === 'cluster' ? (
-              <span className="truncate rounded-full border border-[rgba(255,255,255,0.16)] bg-[#202124]/88 px-2.5 py-1 text-[10.5px] font-medium text-[#E8EAED] backdrop-blur-sm">
-                {selectedFeature.sublabel}
               </span>
             ) : null}
           </div>
-        </div>
+        ) : null}
 
-        {/* Docked Coverage Summary Panel */}
-        <section
+        {/* 5-Layer Exploded Inspector (collapsed cleanly by default so exploded spatial stack breathes) */}
+        <AnimatePresence initial={false}>
+          {explodedMode ? (
+            <motion.div
+              key="area-covered-exploded-drawer"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              transition={transitionConfig}
+              className="flex w-full justify-center"
+            >
+              <ExplodedLayersDrawer
+                defaultExpanded={false}
+                layerVisibility={explodedLayerVisibility}
+                onToggleLayer={handleToggleExplodedLayer}
+                focusedLayerId={focusedLayerId}
+                onFocusLayer={setFocusedLayerId}
+                layerSublabels={explodedDrawerSublabels}
+              />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* Continuous Floating Squircle Coverage Summary Panel */}
+        <FloatingSurface
           data-area-covered-summary
+          role="region"
           aria-label="Coverage Summary"
-          className="relative flex w-full shrink-0 items-center overflow-hidden border-t border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-3 py-3 min-[412px]:px-3.5"
+          rounded="panel"
+          className="pointer-events-auto w-full max-w-[480px] overflow-hidden bg-[var(--clipmax-bg-floating-dock)] px-3.5 py-3"
         >
           <div
             ref={containerRef}
             className="relative flex h-[148px] w-full items-stretch"
           >
-            {/* LEFT ZONE: Live Coverage Readouts */}
+            {/* LEFT ZONE: Continuous Live Coverage Summary (no nested boxed sub-cards) */}
             <div
               data-area-covered-left-zone
               className="relative h-full min-w-0 flex-1"
@@ -1446,70 +1624,72 @@ export function AreaCoveredScreen({
                   activeToolbar !== 'none' ? 'pointer-events-none' : ''
                 }`}
               >
-                <h2 className="truncate text-[14px] font-semibold leading-tight tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
-                  {activeFilterLabel
-                    ? `Coverage Summary · ${activeFilterLabel}`
-                    : 'Coverage Summary'}
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="truncate text-[14px] font-semibold leading-tight tracking-[-0.01em] text-[var(--clipmax-fg-primary)]">
+                    Coverage Summary
+                  </h2>
+                  {activeFilterLabel ? (
+                    <span className="truncate text-[10.5px] font-medium text-[var(--clipmax-fg-muted)]">
+                      {activeFilterLabel}
+                    </span>
+                  ) : null}
+                </div>
 
-                <div className="mt-1 grid grid-cols-2 gap-2">
-                  <div className="flex h-[56px] flex-col items-center justify-center rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2 py-1.5 text-center">
-                    <div className="flex items-baseline justify-center gap-1.5">
-                      <span className="font-mono-tabular text-[19px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
+                {/* Primary Metrics Band */}
+                <div className="grid grid-cols-2 items-center divide-x divide-[var(--clipmax-border-subtle)] py-1">
+                  <div className="flex flex-col items-start pr-2.5">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
                         {analytics.totalRouteSegmentCount}
                       </span>
-                      <span className="font-mono-tabular text-[10.5px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                      <span className="font-mono-tabular text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
                         {formatAnalyticsDistance(analytics.totalDistanceMeters)}
                       </span>
                     </div>
-                    <span className="mt-1 truncate text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                    <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
                       Routes
                     </span>
                   </div>
 
-                  <div className="flex h-[56px] flex-col items-center justify-center rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2 py-1.5 text-center">
-                    <span className="font-mono-tabular text-[19px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
+                  <div className="flex flex-col items-start pl-3">
+                    <span className="font-mono-tabular text-[22px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
                       {analytics.areasVisitedCount}
                     </span>
-                    <span className="mt-1 truncate text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
+                    <span className="mt-1.5 text-[11px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
                       Areas Visited
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-1.5 grid h-[52px] grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] items-center gap-2 rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2.5 py-2">
+                {/* Secondary Metadata Strip separated by hairline rule */}
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-[var(--clipmax-border-subtle)] pt-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Clock
-                      className="h-4 w-4 shrink-0 text-[var(--clipmax-fg-muted)]"
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
                       strokeWidth={1.85}
                       aria-hidden="true"
                     />
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[10px] font-medium leading-tight text-[var(--clipmax-fg-muted)]">
+                      <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
                         Last Activity
                       </span>
-                      <span className="truncate text-[12px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+                      <span className="truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
                         {lastActivityValue}
                       </span>
                     </div>
                   </div>
 
-                  <div
-                    aria-hidden="true"
-                    className="h-7 w-px bg-[var(--clipmax-border-subtle)]"
-                  />
-
                   <div className="flex min-w-0 items-center gap-1.5">
                     <MapPin
-                      className="h-4 w-4 shrink-0 text-[var(--clipmax-fg-muted)]"
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
                       strokeWidth={1.85}
                       aria-hidden="true"
                     />
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[10px] font-medium leading-tight text-[var(--clipmax-fg-muted)]">
+                      <span className="text-[10px] font-medium leading-none text-[var(--clipmax-fg-muted)]">
                         Selected Area
                       </span>
-                      <span className="font-mono-tabular truncate text-[12px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
+                      <span className="font-mono-tabular truncate text-[11.5px] font-semibold leading-tight text-[var(--clipmax-fg-primary)]">
                         {selectedAreaLabel}
                       </span>
                     </div>
@@ -1524,7 +1704,7 @@ export function AreaCoveredScreen({
               aria-hidden="true"
             />
 
-            {/* RIGHT ZONE: Fixed 48dp Control Rail */}
+            {/* RIGHT ZONE: Preserved 3-Button Utility Rail */}
             <div
               data-area-covered-control-rail
               style={{ width: CONTROL_RAIL_WIDTH }}
@@ -1876,7 +2056,7 @@ export function AreaCoveredScreen({
                             type="button"
                             aria-label="Toggle Exploded Mode"
                             aria-pressed={explodedMode}
-                            onClick={() => setExplodedMode((prev) => !prev)}
+                            onClick={handleToggleExplodedMode}
                             className={`flex h-[46px] items-center justify-center gap-1.5 overflow-hidden rounded-[14px] border px-2 text-[12px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                               explodedMode
                                 ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
@@ -1898,8 +2078,8 @@ export function AreaCoveredScreen({
               ) : null}
             </AnimatePresence>
           </div>
-        </section>
-      </motion.section>
+        </FloatingSurface>
+      </div>
     </div>
   );
 }

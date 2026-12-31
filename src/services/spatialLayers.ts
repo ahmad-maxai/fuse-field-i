@@ -144,3 +144,165 @@ export function projectGeoQuadFromMap(
     crs: 'EPSG:4326',
   };
 }
+
+export interface Wgs84MapProjector {
+  project: (lngLat: [number, number]) => ScreenPoint;
+}
+
+export interface ProjectedExplodedPolyline {
+  id: string;
+  points: readonly ScreenPoint[];
+  groundStart: ScreenPoint;
+  groundEnd: ScreenPoint;
+  elevatedStart: ScreenPoint;
+  elevatedEnd: ScreenPoint;
+  sessionStatus: string;
+  interrupted: boolean;
+}
+
+export interface ProjectedExplodedPoint {
+  id: string;
+  ground: ScreenPoint;
+  elevated: ScreenPoint;
+  properties: Record<string, unknown>;
+}
+
+export function computeExplodedLayerStepPx(viewportHeight: number): number {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 26;
+  if (viewportHeight < 620) return 18;
+  if (viewportHeight < 740) return 22;
+  return 26;
+}
+
+export function offsetScreenPointVertical(
+  point: ScreenPoint,
+  stackIndex: number,
+  layerStepPx: number,
+): ScreenPoint {
+  return {
+    x: point.x,
+    y: point.y - stackIndex * layerStepPx,
+  };
+}
+
+export function projectGeoJsonLinesToExplodedPlane(
+  projector: Wgs84MapProjector,
+  geojson: {
+    features: ReadonlyArray<{
+      geometry: { type: string; coordinates: unknown };
+      properties?: object | null;
+    }>;
+  },
+  stackIndex: number,
+  layerStepPx: number,
+): ProjectedExplodedPolyline[] {
+  const result: ProjectedExplodedPolyline[] = [];
+  let seq = 0;
+
+  for (const feature of geojson.features) {
+    if (feature.geometry.type !== 'LineString') continue;
+    const rawCoords = feature.geometry.coordinates;
+    if (!Array.isArray(rawCoords) || rawCoords.length < 2) continue;
+
+    const elevatedPoints: ScreenPoint[] = [];
+    let groundStart: ScreenPoint | null = null;
+    let groundEnd: ScreenPoint | null = null;
+
+    for (const coord of rawCoords) {
+      if (
+        !Array.isArray(coord) ||
+        coord.length < 2 ||
+        typeof coord[0] !== 'number' ||
+        typeof coord[1] !== 'number' ||
+        !Number.isFinite(coord[0]) ||
+        !Number.isFinite(coord[1])
+      ) {
+        continue;
+      }
+      const projected = projector.project([coord[0], coord[1]]);
+      const ground = { x: projected.x, y: projected.y };
+      if (!groundStart) groundStart = ground;
+      groundEnd = ground;
+      elevatedPoints.push(
+        offsetScreenPointVertical(ground, stackIndex, layerStepPx),
+      );
+    }
+
+    if (elevatedPoints.length < 2 || !groundStart || !groundEnd) continue;
+
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const sessionId =
+      typeof props.sessionId === 'string' ? props.sessionId : 'route';
+    const segmentIdx =
+      typeof props.segmentIndex === 'number' ? props.segmentIndex : seq;
+    seq += 1;
+
+    result.push({
+      id: `${sessionId}-${segmentIdx}-${seq}`,
+      points: elevatedPoints,
+      groundStart,
+      groundEnd,
+      elevatedStart: elevatedPoints[0],
+      elevatedEnd: elevatedPoints[elevatedPoints.length - 1],
+      sessionStatus:
+        typeof props.sessionStatus === 'string'
+          ? props.sessionStatus
+          : 'completed',
+      interrupted: Boolean(props.interrupted),
+    });
+  }
+
+  return result;
+}
+
+export function projectGeoJsonPointsToExplodedPlane(
+  projector: Wgs84MapProjector,
+  geojson: {
+    features: ReadonlyArray<{
+      geometry: { type: string; coordinates: unknown };
+      properties?: object | null;
+    }>;
+  },
+  stackIndex: number,
+  layerStepPx: number,
+  idKey: string,
+): ProjectedExplodedPoint[] {
+  const result: ProjectedExplodedPoint[] = [];
+  let seq = 0;
+
+  for (const feature of geojson.features) {
+    if (feature.geometry.type !== 'Point') continue;
+    const rawCoord = feature.geometry.coordinates;
+    if (
+      !Array.isArray(rawCoord) ||
+      rawCoord.length < 2 ||
+      typeof rawCoord[0] !== 'number' ||
+      typeof rawCoord[1] !== 'number' ||
+      !Number.isFinite(rawCoord[0]) ||
+      !Number.isFinite(rawCoord[1])
+    ) {
+      continue;
+    }
+
+    const projected = projector.project([rawCoord[0], rawCoord[1]]);
+    const ground = { x: projected.x, y: projected.y };
+    const elevated = offsetScreenPointVertical(ground, stackIndex, layerStepPx);
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const idVal = props[idKey];
+    const id =
+      typeof idVal === 'string' && idVal.trim().length > 0
+        ? idVal
+        : `pt-${seq}`;
+    seq += 1;
+
+    result.push({
+      id,
+      ground,
+      elevated,
+      properties: props,
+    });
+  }
+
+  return result;
+}
+
