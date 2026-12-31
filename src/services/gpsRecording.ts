@@ -1,3 +1,9 @@
+import type {
+  GpsValidationState,
+  MovementState,
+  SensorSupportMode,
+} from './gpsPrecisionEngine';
+
 export type GpsSampleSource = 'native-fg-service' | 'capacitor-watch';
 
 export interface GpsSample {
@@ -14,6 +20,15 @@ export interface GpsSample {
   speedMps: number | null;
   headingDegrees: number | null;
   source: GpsSampleSource;
+  provider?: string | null;
+  elapsedRealtimeNanos?: number | null;
+  validationState?: GpsValidationState;
+  rejectionReason?: string | null;
+  movementState?: MovementState;
+  motionConfidence?: number | null;
+  sensorSupport?: SensorSupportMode;
+  smoothedLatitude?: number | null;
+  smoothedLongitude?: number | null;
 }
 
 export interface GpsSampleInput {
@@ -27,6 +42,15 @@ export interface GpsSampleInput {
   speedMps?: number | null;
   headingDegrees?: number | null;
   source: GpsSampleSource;
+  provider?: string | null;
+  elapsedRealtimeNanos?: number | null;
+  validationState?: GpsValidationState;
+  rejectionReason?: string | null;
+  movementState?: MovementState;
+  motionConfidence?: number | null;
+  sensorSupport?: SensorSupportMode;
+  smoothedLatitude?: number | null;
+  smoothedLongitude?: number | null;
 }
 
 export type SessionRecordingStatus =
@@ -147,7 +171,7 @@ export function createGpsSample(input: GpsSampleInput): GpsSample | null {
       : 0;
   const timestamp = Math.trunc(input.timestamp);
 
-  return {
+  const sample: GpsSample = {
     id: buildGpsSampleId(
       input.sessionId,
       segmentIndex,
@@ -166,6 +190,50 @@ export function createGpsSample(input: GpsSampleInput): GpsSample | null {
     headingDegrees: toFiniteOrNull(input.headingDegrees),
     source: input.source,
   };
+
+  if (typeof input.provider === 'string' && input.provider.trim().length > 0) {
+    sample.provider = input.provider.trim();
+  }
+  if (
+    typeof input.elapsedRealtimeNanos === 'number' &&
+    Number.isFinite(input.elapsedRealtimeNanos)
+  ) {
+    sample.elapsedRealtimeNanos = Math.trunc(input.elapsedRealtimeNanos);
+  }
+  if (
+    input.validationState === 'accepted' ||
+    input.validationState === 'uncertain' ||
+    input.validationState === 'rejected'
+  ) {
+    sample.validationState = input.validationState;
+  }
+  if (typeof input.rejectionReason === 'string' && input.rejectionReason.length > 0) {
+    sample.rejectionReason = input.rejectionReason;
+  }
+  if (
+    input.movementState === 'stationary' ||
+    input.movementState === 'moving' ||
+    input.movementState === 'uncertain'
+  ) {
+    sample.movementState = input.movementState;
+  }
+  const conf = toFiniteOrNull(input.motionConfidence);
+  if (conf !== null) {
+    sample.motionConfidence = Math.max(0, Math.min(1, conf));
+  }
+  if (
+    input.sensorSupport === 'accel-gyro' ||
+    input.sensorSupport === 'accel-only' ||
+    input.sensorSupport === 'gps-only'
+  ) {
+    sample.sensorSupport = input.sensorSupport;
+  }
+  if (isFiniteCoord(input.smoothedLatitude, input.smoothedLongitude)) {
+    sample.smoothedLatitude = input.smoothedLatitude;
+    sample.smoothedLongitude = input.smoothedLongitude;
+  }
+
+  return sample;
 }
 
 export function normalizeStoredGpsSample(raw: unknown): GpsSample | null {
@@ -188,6 +256,15 @@ export function normalizeStoredGpsSample(raw: unknown): GpsSample | null {
     speedMps: candidate.speedMps ?? null,
     headingDegrees: candidate.headingDegrees ?? null,
     source,
+    provider: candidate.provider ?? null,
+    elapsedRealtimeNanos: candidate.elapsedRealtimeNanos ?? null,
+    validationState: candidate.validationState,
+    rejectionReason: candidate.rejectionReason ?? null,
+    movementState: candidate.movementState,
+    motionConfidence: candidate.motionConfidence ?? null,
+    sensorSupport: candidate.sensorSupport,
+    smoothedLatitude: candidate.smoothedLatitude ?? null,
+    smoothedLongitude: candidate.smoothedLongitude ?? null,
   });
 }
 
@@ -213,6 +290,16 @@ export function haversineDistanceMeters(
   return earthRadiusMeters * c;
 }
 
+export function getTrustedSampleCoords(sample: GpsSample): [number, number] {
+  if (isFiniteCoord(sample.smoothedLatitude, sample.smoothedLongitude)) {
+    return [
+      sample.smoothedLongitude as number,
+      sample.smoothedLatitude as number,
+    ];
+  }
+  return [sample.longitude, sample.latitude];
+}
+
 export interface ContiguousSampleSegment {
   segmentIndex: number;
   samples: GpsSample[];
@@ -220,9 +307,75 @@ export interface ContiguousSampleSegment {
   gapBroken: boolean;
 }
 
+function isSampleTrustedForRoute(sample: GpsSample): boolean {
+  if (
+    sample.validationState === 'rejected' ||
+    sample.validationState === 'uncertain'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Removes obvious legacy coarse/boomerang spikes in stored raw samples that predate
+ * precision metadata, without modifying persisted IndexedDB records.
+ */
+function filterLegacyOutliers(sorted: GpsSample[]): GpsSample[] {
+  if (sorted.length <= 2) return sorted;
+
+  const qualityFiltered = sorted.filter((sample, idx) => {
+    if (sample.validationState !== undefined) return true;
+    if (
+      sample.accuracyMeters !== null &&
+      sample.accuracyMeters > 45 &&
+      idx > 0
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (qualityFiltered.length <= 2) return qualityFiltered;
+
+  const cleaned: GpsSample[] = [qualityFiltered[0]];
+  for (let i = 1; i < qualityFiltered.length; i++) {
+    const prev = cleaned[cleaned.length - 1];
+    const curr = qualityFiltered[i];
+    const next = i + 1 < qualityFiltered.length ? qualityFiltered[i + 1] : null;
+
+    if (
+      curr.validationState === undefined &&
+      next &&
+      curr.segmentIndex === prev.segmentIndex &&
+      next.segmentIndex === curr.segmentIndex
+    ) {
+      const [pLng, pLat] = getTrustedSampleCoords(prev);
+      const [cLng, cLat] = getTrustedSampleCoords(curr);
+      const [nLng, nLat] = getTrustedSampleCoords(next);
+      const distOut = haversineDistanceMeters(pLat, pLng, cLat, cLng);
+      const distBack = haversineDistanceMeters(cLat, cLng, nLat, nLng);
+      const distSpan = haversineDistanceMeters(pLat, pLng, nLat, nLng);
+      const dtTotal = next.timestamp - prev.timestamp;
+      if (
+        distOut > 40 &&
+        distBack > 40 &&
+        distSpan < 20 &&
+        dtTotal > 0 &&
+        dtTotal <= 20_000
+      ) {
+        continue;
+      }
+    }
+    cleaned.push(curr);
+  }
+  return cleaned;
+}
+
 /**
  * Splits a session's recorded GPS samples into contiguous, honest segments.
- * Breaks segments whenever:
+ * Excludes samples marked rejected/uncertain (or legacy coarse boomerang outliers)
+ * while leaving raw persisted records untouched. Breaks segments whenever:
  *  - `segmentIndex` changes (pause/resume/interruption boundary)
  *  - time gap exceeds ROUTE_GAP_TIME_THRESHOLD_MS
  *  - distance jumps > ROUTE_GAP_DISTANCE_METERS across > ROUTE_GAP_JUMP_TIME_MS
@@ -232,17 +385,22 @@ export function splitSamplesIntoContiguousSegments(
 ): ContiguousSampleSegment[] {
   if (samples.length === 0) return [];
 
-  // Deduplicate by sample ID and sort chronologically
+  // Deduplicate by sample ID, filter untrusted points, and sort chronologically
   const byId = new Map<string, GpsSample>();
   for (const sample of samples) {
+    if (!isSampleTrustedForRoute(sample)) continue;
     byId.set(sample.id, sample);
   }
-  const sorted = Array.from(byId.values()).sort((a, b) => {
+  if (byId.size === 0) return [];
+
+  const sortedRaw = Array.from(byId.values()).sort((a, b) => {
     if (a.segmentIndex !== b.segmentIndex) {
       return a.segmentIndex - b.segmentIndex;
     }
     return a.timestamp - b.timestamp;
   });
+  const sorted = filterLegacyOutliers(sortedRaw);
+  if (sorted.length === 0) return [];
 
   const segments: ContiguousSampleSegment[] = [];
   let current: ContiguousSampleSegment = {
@@ -256,12 +414,9 @@ export function splitSamplesIntoContiguousSegments(
     const prev = sorted[i - 1];
     const next = sorted[i];
     const dt = next.timestamp - prev.timestamp;
-    const dist = haversineDistanceMeters(
-      prev.latitude,
-      prev.longitude,
-      next.latitude,
-      next.longitude,
-    );
+    const [pLng, pLat] = getTrustedSampleCoords(prev);
+    const [nLng, nLat] = getTrustedSampleCoords(next);
+    const dist = haversineDistanceMeters(pLat, pLng, nLat, nLng);
 
     const isSegmentBoundary = next.segmentIndex !== prev.segmentIndex;
     const isTimeGap = dt > ROUTE_GAP_TIME_THRESHOLD_MS;
@@ -300,17 +455,20 @@ export function computeRouteDistanceMeters(
 export function computeRouteBounds(
   samples: readonly GpsSample[],
 ): RouteBounds | null {
-  if (samples.length === 0) return null;
+  const trusted = samples.filter(isSampleTrustedForRoute);
+  const sourceList = trusted.length > 0 ? trusted : samples;
+  if (sourceList.length === 0) return null;
   let west = Infinity;
   let south = Infinity;
   let east = -Infinity;
   let north = -Infinity;
 
-  for (const sample of samples) {
-    if (sample.longitude < west) west = sample.longitude;
-    if (sample.longitude > east) east = sample.longitude;
-    if (sample.latitude < south) south = sample.latitude;
-    if (sample.latitude > north) north = sample.latitude;
+  for (const sample of sourceList) {
+    const [lng, lat] = getTrustedSampleCoords(sample);
+    if (lng < west) west = lng;
+    if (lng > east) east = lng;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
   }
 
   if (
@@ -340,6 +498,7 @@ export function buildSessionRouteGeoJson(
 
     const isFocused = focusedSessionId === sessionId;
     const segments = splitSamplesIntoContiguousSegments(samples);
+    if (segments.length === 0) continue;
 
     for (const segment of segments) {
       const first = segment.samples[0];
@@ -350,7 +509,7 @@ export function buildSessionRouteGeoJson(
           type: 'Feature',
           geometry: {
             type: 'LineString',
-            coordinates: segment.samples.map((s) => [s.longitude, s.latitude]),
+            coordinates: segment.samples.map(getTrustedSampleCoords),
           },
           properties: {
             sessionId: meta.id,
@@ -373,7 +532,7 @@ export function buildSessionRouteGeoJson(
           type: 'Feature',
           geometry: {
             type: 'Point',
-            coordinates: [first.longitude, first.latitude],
+            coordinates: getTrustedSampleCoords(first),
           },
           properties: {
             sessionId: meta.id,
@@ -388,16 +547,16 @@ export function buildSessionRouteGeoJson(
       }
     }
 
-    // Mark true overall start & end points when ≥2 samples exist
-    const allSorted = [...samples].sort((a, b) => a.timestamp - b.timestamp);
-    if (allSorted.length >= 2) {
-      const overallStart = allSorted[0];
-      const overallEnd = allSorted[allSorted.length - 1];
+    // Mark true overall start & end points from trusted route samples when ≥2 accepted points exist
+    const trustedAll = segments.flatMap((seg) => seg.samples);
+    if (trustedAll.length >= 2) {
+      const overallStart = trustedAll[0];
+      const overallEnd = trustedAll[trustedAll.length - 1];
       features.push({
         type: 'Feature',
         geometry: {
           type: 'Point',
-          coordinates: [overallStart.longitude, overallStart.latitude],
+          coordinates: getTrustedSampleCoords(overallStart),
         },
         properties: {
           sessionId: meta.id,
@@ -413,7 +572,7 @@ export function buildSessionRouteGeoJson(
         type: 'Feature',
         geometry: {
           type: 'Point',
-          coordinates: [overallEnd.longitude, overallEnd.latitude],
+          coordinates: getTrustedSampleCoords(overallEnd),
         },
         properties: {
           sessionId: meta.id,

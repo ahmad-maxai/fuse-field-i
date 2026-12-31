@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -58,12 +59,22 @@ public class FieldILocationService extends Service implements LocationListener {
     private final ConcurrentHashMap<String, Integer> activeSessions = new ConcurrentHashMap<>();
     private LocationManager locationManager;
     private FieldINetworkMonitor networkMonitor;
+    private FieldISensorFusionTracker sensorFusionTracker;
+    private FieldIGpsPrecisionFilter precisionFilter;
     private boolean updatesRegistered = false;
     private boolean shuttingDownNormally = false;
 
     static boolean isNetworkMonitoring() {
         FieldILocationService inst = activeServiceInstance;
         return inst != null && inst.networkMonitor != null && inst.networkMonitor.isMonitoring();
+    }
+
+    static String getSensorSupportMode(Context context) {
+        FieldILocationService inst = activeServiceInstance;
+        if (inst != null && inst.sensorFusionTracker != null) {
+            return inst.sensorFusionTracker.getSensorSupportMode();
+        }
+        return new FieldISensorFusionTracker(context).getSensorSupportMode();
     }
 
     static JSONObject getLiveNetworkSnapshot(Context context) {
@@ -95,6 +106,8 @@ public class FieldILocationService extends Service implements LocationListener {
         super.onCreate();
         activeServiceInstance = this;
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        sensorFusionTracker = new FieldISensorFusionTracker(this);
+        precisionFilter = new FieldIGpsPrecisionFilter();
         networkMonitor = new FieldINetworkMonitor(this);
         networkMonitor.setListener(new FieldINetworkMonitor.Listener() {
             @Override
@@ -147,6 +160,9 @@ public class FieldILocationService extends Service implements LocationListener {
             } else if (ACTION_STOP_SESSION.equals(action) && sessionId != null) {
                 activeSessions.remove(sessionId);
                 FieldIRecordingStore.saveActiveSessions(this, activeSessions);
+                if (precisionFilter != null) {
+                    precisionFilter.resetSession(sessionId);
+                }
             }
         }
 
@@ -187,6 +203,9 @@ public class FieldILocationService extends Service implements LocationListener {
         if (networkMonitor != null) {
             networkMonitor.updateActiveSessions(new java.util.HashSet<>(activeSessions.keySet()));
             networkMonitor.start();
+        }
+        if (sensorFusionTracker != null) {
+            sensorFusionTracker.setActive(true);
         }
         registerLocationUpdates();
         return START_STICKY;
@@ -233,6 +252,7 @@ public class FieldILocationService extends Service implements LocationListener {
         }
 
         try {
+            // Use GPS_PROVIDER exclusively whenever enabled so coarse NETWORK_PROVIDER triangulation cannot cause zigzag/triangle polygons
             if (gpsEnabled) {
                 locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
@@ -241,8 +261,7 @@ public class FieldILocationService extends Service implements LocationListener {
                     this,
                     Looper.getMainLooper()
                 );
-            }
-            if (networkEnabled) {
+            } else {
                 locationManager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
                     MIN_UPDATE_TIME_MS * 2,
@@ -277,6 +296,9 @@ public class FieldILocationService extends Service implements LocationListener {
     private void stopServiceGracefully() {
         shuttingDownNormally = true;
         unregisterLocationUpdates();
+        if (sensorFusionTracker != null) {
+            sensorFusionTracker.setActive(false);
+        }
         if (networkMonitor != null) {
             networkMonitor.stop();
         }
@@ -301,16 +323,40 @@ public class FieldILocationService extends Service implements LocationListener {
         }
 
         long timestamp = location.getTime() > 0 ? location.getTime() : System.currentTimeMillis();
-        FieldIRecordingStore.setLastFixTimestamp(this, timestamp);
-        if (networkMonitor != null) {
-            networkMonitor.updateLocation(location);
-        }
+        long elapsedNs = location.getElapsedRealtimeNanos() > 0L
+            ? location.getElapsedRealtimeNanos()
+            : SystemClock.elapsedRealtimeNanos();
+        FieldISensorFusionTracker.MotionSummary motion = sensorFusionTracker != null
+            ? sensorFusionTracker.summarizeWindow(elapsedNs)
+            : new FieldISensorFusionTracker.MotionSummary(0, 0.0, 0.0, 0.0, 0.0, "gps-only");
+
+        boolean anyAccepted = false;
+        String provider = location.getProvider();
 
         for (Map.Entry<String, Integer> entry : activeSessions.entrySet()) {
+            String sessionId = entry.getKey();
+            int segmentIndex = entry.getValue();
+
+            FieldIGpsPrecisionFilter.EvaluationResult eval = precisionFilter != null
+                ? precisionFilter.evaluate(sessionId, segmentIndex, location, motion)
+                : new FieldIGpsPrecisionFilter.EvaluationResult(
+                    "accepted",
+                    null,
+                    "moving",
+                    motion.motionConfidence,
+                    motion.sensorSupport,
+                    lat,
+                    lng
+                );
+
+            if ("accepted".equals(eval.validationState)) {
+                anyAccepted = true;
+            }
+
             JSONObject sample = new JSONObject();
             try {
-                sample.put("sessionId", entry.getKey());
-                sample.put("segmentIndex", entry.getValue());
+                sample.put("sessionId", sessionId);
+                sample.put("segmentIndex", segmentIndex);
                 sample.put("latitude", lat);
                 sample.put("longitude", lng);
                 sample.put("timestamp", timestamp);
@@ -335,6 +381,15 @@ public class FieldILocationService extends Service implements LocationListener {
                     sample.put("headingDegrees", JSONObject.NULL);
                 }
                 sample.put("source", "native-fg-service");
+                sample.put("provider", provider != null ? provider : JSONObject.NULL);
+                sample.put("elapsedRealtimeNanos", elapsedNs);
+                sample.put("validationState", eval.validationState);
+                sample.put("rejectionReason", eval.rejectionReason != null ? eval.rejectionReason : JSONObject.NULL);
+                sample.put("movementState", eval.movementState);
+                sample.put("motionConfidence", eval.motionConfidence);
+                sample.put("sensorSupport", eval.sensorSupport);
+                sample.put("smoothedLatitude", eval.smoothedLatitude);
+                sample.put("smoothedLongitude", eval.smoothedLongitude);
             } catch (JSONException ignored) {
                 continue;
             }
@@ -345,6 +400,13 @@ public class FieldILocationService extends Service implements LocationListener {
                 if (listener != null) {
                     listener.onSample(sample);
                 }
+            }
+        }
+
+        if (anyAccepted) {
+            FieldIRecordingStore.setLastFixTimestamp(this, timestamp);
+            if (networkMonitor != null) {
+                networkMonitor.updateLocation(location);
             }
         }
     }
@@ -400,6 +462,14 @@ public class FieldILocationService extends Service implements LocationListener {
     @Override
     public void onDestroy() {
         unregisterLocationUpdates();
+        if (sensorFusionTracker != null) {
+            sensorFusionTracker.destroy();
+            sensorFusionTracker = null;
+        }
+        if (precisionFilter != null) {
+            precisionFilter.clearAll();
+            precisionFilter = null;
+        }
         if (networkMonitor != null) {
             networkMonitor.destroy();
             networkMonitor = null;

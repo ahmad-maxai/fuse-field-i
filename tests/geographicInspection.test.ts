@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  AREA_COVERED_MAP_STYLES,
+  DEFAULT_AREA_COVERED_MAP_STYLE,
+  normalizeAreaCoveredMapStyle,
+} from '../src/data/analyticsVisualFixtures';
 import { computeFieldAnalytics } from '../src/services/analyticsEngine';
 import { createQuickCapturePin } from '../src/services/fieldPins';
 import {
@@ -16,7 +21,15 @@ import {
   createSessionRecord,
 } from '../src/services/sessionLifecycle';
 
-test('resolveAreaCoveredMapStyleSpec produces genuinely distinct specs for terrain, satellite, street, and default', async () => {
+test('Area Covered defaults to Satellite and resolves Satellite, Terrain, and Heat without Street', async () => {
+  assert.equal(DEFAULT_AREA_COVERED_MAP_STYLE, 'satellite');
+  assert.equal(normalizeAreaCoveredMapStyle(null), 'satellite');
+  assert.equal(normalizeAreaCoveredMapStyle('street'), 'satellite');
+  assert.deepEqual(
+    AREA_COVERED_MAP_STYLES.map((s) => s.id),
+    ['satellite', 'terrain', 'heat'],
+  );
+
   const satellite = await resolveAreaCoveredMapStyleSpec({
     styleId: 'satellite',
     theme: 'dark',
@@ -40,7 +53,7 @@ test('resolveAreaCoveredMapStyleSpec produces genuinely distinct specs for terra
 
   const terrain = await resolveAreaCoveredMapStyleSpec({
     styleId: 'terrain',
-    theme: 'dark',
+    theme: 'light',
     viewMode: '3d',
     baseMapVisible: true,
     overrideProvider: 'open',
@@ -54,69 +67,33 @@ test('resolveAreaCoveredMapStyleSpec produces genuinely distinct specs for terra
     );
     assert.ok(hillshade && hillshade.type === 'raster');
     assert.ok(
+      terrain.style.layers.some((l) => l.id === 'terrain-buildings-outline'),
+      'Terrain style should render building outlines cleanly',
+    );
+    assert.ok(
       terrain.style.layers.some((l) => l.type === 'fill-extrusion'),
       '3d mode should include fill-extrusion buildings',
     );
   }
 
-  // Test remote vector styles ('default' and 'street') with mocked fetch
-  const originalFetch = globalThis.fetch;
-  const fetchedUrls: string[] = [];
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = String(input);
-    fetchedUrls.push(url);
-    return new Response(
-      JSON.stringify({
-        version: 8,
-        name: url.includes('liberty') ? 'Liberty' : 'Dark Base',
-        sources: { openmaptiles: { type: 'vector', url: 'https://example.test/tiles' } },
-        layers: [
-          { id: 'background', type: 'background', paint: { 'background-color': '#202124' } },
-          { id: 'road-main', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation' },
-        ],
-      }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
+  const heatHidden = await resolveAreaCoveredMapStyleSpec({
+    styleId: 'heat',
+    theme: 'dark',
+    viewMode: '2d',
+    baseMapVisible: false,
+    overrideProvider: 'open',
+  });
+  assert.equal(heatHidden.ready, true);
+  if (heatHidden.ready) {
+    assert.equal(heatHidden.style.name, 'FUSE FIELD-I Spatial Density Base');
+    const roadLayer = heatHidden.style.layers.find((l) => l.id === 'heat-roads-major');
+    assert.equal(
+      roadLayer?.paint && 'line-opacity' in roadLayer.paint
+        ? roadLayer.paint['line-opacity']
+        : undefined,
+      0,
+      'baseMapVisible: false should hide base map roads in heat base style',
     );
-  }) as typeof fetch;
-
-  try {
-    const street = await resolveAreaCoveredMapStyleSpec({
-      styleId: 'street',
-      theme: 'dark',
-      viewMode: '2d',
-      baseMapVisible: true,
-      overrideProvider: 'open',
-    });
-    const def = await resolveAreaCoveredMapStyleSpec({
-      styleId: 'default',
-      theme: 'dark',
-      viewMode: '2d',
-      baseMapVisible: false,
-      overrideProvider: 'open',
-    });
-
-    assert.equal(street.ready, true);
-    assert.equal(def.ready, true);
-    assert.ok(
-      fetchedUrls.some((u) => u.includes('/styles/liberty')),
-      'street style must fetch OpenFreeMap Liberty',
-    );
-    assert.ok(
-      fetchedUrls.some((u) => u.includes('/styles/dark')),
-      'default dark style must fetch OpenFreeMap Dark',
-    );
-    if (def.ready) {
-      const roadLayer = def.style.layers.find((l) => l.id === 'road-main');
-      assert.equal(
-        roadLayer?.layout && 'visibility' in roadLayer.layout
-          ? roadLayer.layout.visibility
-          : undefined,
-        'none',
-        'baseMapVisible: false should hide non-background base layers',
-      );
-    }
-  } finally {
-    globalThis.fetch = originalFetch;
   }
 });
 

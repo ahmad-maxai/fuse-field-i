@@ -363,15 +363,27 @@ function buildOpenTerrainStyle(
       },
     },
     {
+      id: 'terrain-buildings-outline',
+      type: 'fill',
+      source: 'openmaptiles',
+      'source-layer': 'building',
+      minzoom: 12,
+      paint: {
+        'fill-color': isDark ? 'rgba(62, 65, 58, 0.52)' : 'rgba(182, 177, 162, 0.45)',
+        'fill-outline-color': isDark ? 'rgba(110, 108, 94, 0.4)' : 'rgba(120, 115, 100, 0.42)',
+        'fill-opacity': baseOpacity,
+      },
+    },
+    {
       id: 'terrain-roads-minor',
       type: 'line',
       source: 'openmaptiles',
       'source-layer': 'transportation',
-      minzoom: 12,
+      minzoom: 11,
       filter: ['!', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]]],
       paint: {
-        'line-color': isDark ? 'rgba(214, 210, 196, 0.24)' : 'rgba(90, 86, 74, 0.34)',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.8],
+        'line-color': isDark ? 'rgba(214, 210, 196, 0.34)' : 'rgba(84, 79, 66, 0.42)',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.65, 16, 2.0],
         'line-opacity': baseOpacity,
       },
     },
@@ -382,8 +394,8 @@ function buildOpenTerrainStyle(
       'source-layer': 'transportation',
       filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary']]],
       paint: {
-        'line-color': isDark ? '#8C8472' : '#7D7462',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 15, 2.8],
+        'line-color': isDark ? '#9C937E' : '#746B58',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.9, 15, 3.0],
         'line-opacity': baseOpacity,
       },
     },
@@ -707,11 +719,9 @@ export async function resolveAreaCoveredMapStyleSpec({
         ? 'hybrid'
         : styleId === 'terrain'
           ? 'outdoor-v2'
-          : styleId === 'street'
-            ? 'streets-v2'
-            : theme === 'dark'
-              ? 'dataviz-dark'
-              : 'dataviz-light';
+          : theme === 'dark'
+            ? 'dataviz-dark'
+            : 'dataviz-light';
 
     try {
       const remoteStyle = await fetchCachedStyle(
@@ -747,10 +757,9 @@ export async function resolveAreaCoveredMapStyleSpec({
   if (providerId === 'custom') {
     const hasEnv = typeof import.meta.env !== 'undefined';
     const urlMap: Record<AreaCoveredMapStyleId, string> = {
-      default: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
-      street: (hasEnv ? import.meta.env.VITE_MAP_STYLE_STREET?.trim() : '') || '',
-      terrain: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
       satellite: (hasEnv ? import.meta.env.VITE_MAP_STYLE_SATELLITE?.trim() : '') || '',
+      terrain: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
+      heat: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
     };
     const targetUrl = urlMap[styleId];
     if (!targetUrl) {
@@ -793,7 +802,7 @@ export async function resolveAreaCoveredMapStyleSpec({
     }
   }
 
-  // Open provider: 4 genuinely distinct map presentations
+  // Open provider: Satellite (default), Terrain (topographic relief), Heat (measurement density base)
   if (styleId === 'satellite') {
     return {
       ready: true,
@@ -822,70 +831,13 @@ export async function resolveAreaCoveredMapStyleSpec({
     };
   }
 
-  if (styleId === 'street') {
-    try {
-      const remoteStyle = await fetchCachedStyle(
-        'https://tiles.openfreemap.org/styles/liberty',
-      );
-      return {
-        ready: true,
-        providerId: 'open',
-        providerLabel: 'OpenFreeMap Liberty Streets',
-        style: adaptStyleForViewAndVisibility(
-          remoteStyle,
-          theme,
-          viewMode,
-          baseMapVisible,
-        ),
-        attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
-      };
-    } catch (error) {
-      return {
-        ready: false,
-        providerId: 'open',
-        providerLabel: 'OpenFreeMap Liberty Streets',
-        reason: 'fetch-error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to load Street map style.',
-        attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
-      };
-    }
-  }
-
-  // "default": clean FIELD-I neutral base cartography (Dark slate or Light Positron)
-  try {
-    const defaultUrl =
-      theme === 'dark'
-        ? 'https://tiles.openfreemap.org/styles/dark'
-        : 'https://tiles.openfreemap.org/styles/positron';
-    const remoteStyle = await fetchCachedStyle(defaultUrl);
-    return {
-      ready: true,
-      providerId: 'open',
-      providerLabel: 'OpenFreeMap Standard Base',
-      style: adaptStyleForViewAndVisibility(
-        remoteStyle,
-        theme,
-        viewMode,
-        baseMapVisible,
-      ),
-      attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
-    };
-  } catch (error) {
-    return {
-      ready: false,
-      providerId: 'open',
-      providerLabel: 'OpenFreeMap Standard Base',
-      reason: 'fetch-error',
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Unable to load Default map style.',
-      attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
-    };
-  }
+  return {
+    ready: true,
+    providerId: 'open',
+    providerLabel: 'OpenFreeMap Measurement Heat Base',
+    style: buildOpenHeatCanvasStyle(theme, viewMode, baseMapVisible),
+    attributionItems: [OPENFREEMAP_ATTRIBUTION, OSM_ATTRIBUTION],
+  };
 }
 
 export async function resolveMapStyleSpec({

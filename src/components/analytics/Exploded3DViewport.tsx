@@ -129,17 +129,18 @@ function disposeObjectTree(root: THREE.Object3D) {
   }
 }
 
-function drawGridLines(
+function drawTerrainFallbackSurface(
   ctx: CanvasRenderingContext2D,
   size: number,
-  strokeStyle: string,
-  subdivisions = 6,
 ) {
-  ctx.save();
-  ctx.strokeStyle = strokeStyle;
-  ctx.lineWidth = 1;
-  for (let i = 1; i < subdivisions; i++) {
-    const p = (size * i) / subdivisions;
+  // Neutral paper-terrain base matching daylight topographic canvas before tiles finish arriving
+  ctx.fillStyle = '#EAE6DA';
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = 'rgba(116, 107, 88, 0.14)';
+  ctx.lineWidth = 1.5;
+  for (let i = 1; i < 8; i++) {
+    const p = (size * i) / 8;
     ctx.beginPath();
     ctx.moveTo(p, 0);
     ctx.lineTo(p, size);
@@ -149,9 +150,78 @@ function drawGridLines(
     ctx.lineTo(size, p);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(232, 234, 237, 0.22)';
+
+  // Soft topographic contour arcs (purely decorative reference elevation lines until live map snapshot renders)
+  ctx.strokeStyle = 'rgba(128, 120, 98, 0.18)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, size - 2, size - 2);
+  for (let r = 140; r <= 680; r += 135) {
+    ctx.beginPath();
+    ctx.ellipse(size * 0.42, size * 0.56, r * 1.15, r * 0.72, -0.35, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draws the shared daylight Terrain map foundation onto every Exploded Mode layer,
+ * preserving identical WGS84 bounds, orientation, and geographic context across the stack.
+ */
+function paintTerrainFoundation(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  snapshot: HTMLCanvasElement | null,
+  contrastGlazeAlpha = 0,
+) {
+  ctx.clearRect(0, 0, size, size);
+
+  if (snapshot && snapshot.width > 0 && snapshot.height > 0) {
+    try {
+      ctx.drawImage(snapshot, 0, 0, size, size);
+    } catch {
+      drawTerrainFallbackSurface(ctx, size);
+    }
+  } else {
+    drawTerrainFallbackSurface(ctx, size);
+  }
+
+  if (contrastGlazeAlpha > 0) {
+    ctx.fillStyle = `rgba(18, 22, 28, ${contrastGlazeAlpha.toFixed(2)})`;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  // Crisp cartographic border & north corner tick
+  ctx.save();
+  ctx.strokeStyle = 'rgba(32, 33, 36, 0.35)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, size - 4, size - 4);
+  ctx.restore();
+}
+
+function drawDiscreetCornerNotice(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  text: string,
+) {
+  ctx.save();
+  ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
+  const metrics = ctx.measureText(text);
+  const padX = 16;
+  const boxW = Math.min(size - 48, metrics.width + padX * 2);
+  const boxH = 38;
+  const x = 22;
+  const y = size - boxH - 22;
+
+  ctx.fillStyle = 'rgba(24, 26, 30, 0.84)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(232, 234, 237, 0.24)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#E8EAED';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + padX, y + boxH / 2 + 1, boxW - padX * 2);
   ctx.restore();
 }
 
@@ -162,75 +232,59 @@ function paintBaseMapTexture(
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-
-  ctx.fillStyle = '#23262B';
-  ctx.fillRect(0, 0, size, size);
-
-  if (snapshot && snapshot.width > 0 && snapshot.height > 0) {
-    try {
-      ctx.drawImage(snapshot, 0, 0, size, size);
-      // Crisp hairline geographic boundary frame
-      ctx.strokeStyle = 'rgba(232, 234, 237, 0.28)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
-      return;
-    } catch {
-      // Fall through to honest cartographic WGS84 grid when snapshot is unavailable
-    }
-  }
-
-  // Honest coordinate reference grid (never fabricates fake streets/buildings)
-  drawGridLines(ctx, size, 'rgba(232, 234, 237, 0.1)', 8);
-  ctx.fillStyle = 'rgba(232, 234, 237, 0.45)';
-  ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('BASE MAP · WGS84 REFERENCE SURFACE', size / 2, size / 2);
+  paintTerrainFoundation(ctx, size, snapshot, 0);
 }
 
-function paintNeighbourhoodTexture(canvas: HTMLCanvasElement) {
+function paintNeighbourhoodTexture(
+  canvas: HTMLCanvasElement,
+  snapshot: HTMLCanvasElement | null,
+) {
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(42, 46, 53, 0.48)';
-  ctx.fillRect(0, 0, size, size);
-  drawGridLines(ctx, size, 'rgba(138, 180, 248, 0.14)', 6);
 
-  // Subtle corner brackets indicating empty dataset frame honestly
-  ctx.strokeStyle = 'rgba(138, 180, 248, 0.35)';
-  ctx.lineWidth = 3;
-  const c = 36;
-  const m = 24;
-  ctx.beginPath();
-  ctx.moveTo(m, m + c);
-  ctx.lineTo(m, m);
-  ctx.lineTo(m + c, m);
-  ctx.moveTo(size - m - c, m);
-  ctx.lineTo(size - m, m);
-  ctx.lineTo(size - m, m + c);
-  ctx.moveTo(m, size - m - c);
-  ctx.lineTo(m, size - m);
-  ctx.lineTo(m + c, size - m);
-  ctx.moveTo(size - m - c, size - m);
-  ctx.lineTo(size - m, size - m);
-  ctx.lineTo(size - m, size - m - c);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(232, 234, 237, 0.72)';
-  ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('NO VERIFIED NEIGHBOURHOOD DATASET', size / 2, size / 2 - 8);
-  ctx.fillStyle = 'rgba(232, 234, 237, 0.48)';
-  ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(
-    'P.U. estimates are never plotted as confirmed residents',
-    size / 2,
-    size / 2 + 22,
+  // Keep actual Terrain geographic foundation completely clear and unobstructed
+  paintTerrainFoundation(ctx, size, snapshot, 0.08);
+  drawDiscreetCornerNotice(
+    ctx,
+    size,
+    'No verified neighbourhood dataset · P.U. estimates excluded',
   );
+}
+
+function drawDirectionArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angleRad: number,
+  color: string,
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angleRad);
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.moveTo(11, 0);
+  ctx.lineTo(-7, 7);
+  ctx.lineTo(-3.5, 0);
+  ctx.lineTo(-7, -7);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-5.5, 5.2);
+  ctx.lineTo(-2.5, 0);
+  ctx.lineTo(-5.5, -5.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function paintRoutesSurfaceTexture(
   canvas: HTMLCanvasElement,
+  snapshot: HTMLCanvasElement | null,
   routesGeoJson: SessionRouteGeoJson,
   bounds: SpatialGeoBounds,
   planeWidth: number,
@@ -239,16 +293,11 @@ function paintRoutesSurfaceTexture(
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(28, 36, 44, 0.42)';
-  ctx.fillRect(0, 0, size, size);
-  drawGridLines(ctx, size, 'rgba(56, 189, 248, 0.14)', 6);
+
+  paintTerrainFoundation(ctx, size, snapshot, 0.18);
 
   if (routesGeoJson.features.length === 0) {
-    ctx.fillStyle = 'rgba(232, 234, 237, 0.68)';
-    ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('NO RECORDED GPS ROUTES', size / 2, size / 2);
+    drawDiscreetCornerNotice(ctx, size, 'No recorded GPS routes');
     return;
   }
 
@@ -257,36 +306,77 @@ function paintRoutesSurfaceTexture(
     const coords = feature.geometry.coordinates;
     if (coords.length < 2) continue;
 
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    coords.forEach(([lng, lat], idx) => {
+    const pts = coords.map(([lng, lat]) => {
       const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
-      const px = xz.u * size;
-      const py = xz.v * size;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      return { x: xz.u * size, y: xz.v * size };
     });
 
     const props = feature.properties;
-    ctx.strokeStyle = props.interrupted
-      ? 'rgba(245, 158, 11, 0.35)'
-      : props.sessionStatus === 'active'
-        ? 'rgba(56, 189, 248, 0.42)'
-        : 'rgba(14, 165, 233, 0.32)';
-    ctx.lineWidth = 18;
-    ctx.stroke();
-
-    ctx.strokeStyle = props.interrupted
+    const lineColor = props.interrupted
       ? '#F59E0B'
       : props.sessionStatus === 'active'
-        ? '#7DD3FC'
-        : '#38BDF8';
-    ctx.lineWidth = 6;
-    if (props.interrupted) {
-      ctx.setLineDash([12, 10]);
+        ? '#00E5FF'
+        : '#0284C7';
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+
+    // Dark outer casing ensures high readability directly over daylight terrain
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.lineWidth = props.isFocused ? 18 : 15;
+    if (props.interrupted) ctx.setLineDash([16, 12]);
+    ctx.stroke();
+
+    // Vibrant core track
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = props.isFocused ? 10 : 8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw directional arrowheads spaced along path
+    let accum = 0;
+    const spacing = 85;
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i].x - pts[i - 1].x;
+      const dy = pts[i].y - pts[i - 1].y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 4) continue;
+      accum += segLen;
+      if (accum >= spacing) {
+        accum = 0;
+        const midX = (pts[i - 1].x + pts[i].x) / 2;
+        const midY = (pts[i - 1].y + pts[i].y) / 2;
+        drawDirectionArrow(ctx, midX, midY, Math.atan2(dy, dx), '#FFFFFF');
+      }
     }
+    ctx.restore();
+  }
+
+  // Paint crisp flat start/end/single point markers anchored on the terrain surface
+  for (const feature of routesGeoJson.features) {
+    if (feature.geometry.type !== 'Point') continue;
+    const [lng, lat] = feature.geometry.coordinates;
+    const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
+    const px = xz.u * size;
+    const py = xz.v * size;
+    const props = feature.properties;
+    const kind = 'kind' in props ? props.kind : 'single';
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py, 10, 0, Math.PI * 2);
+    ctx.fillStyle =
+      kind === 'start' ? '#22C55E' : kind === 'end' ? '#0F172A' : '#00E5FF';
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
     ctx.restore();
   }
@@ -294,6 +384,7 @@ function paintRoutesSurfaceTexture(
 
 function paintNetworkSurfaceTexture(
   canvas: HTMLCanvasElement,
+  snapshot: HTMLCanvasElement | null,
   networkGeoJson: NetworkStrengthGeoJson,
   bounds: SpatialGeoBounds,
   planeWidth: number,
@@ -302,19 +393,15 @@ function paintNetworkSurfaceTexture(
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(28, 35, 34, 0.44)';
-  ctx.fillRect(0, 0, size, size);
-  drawGridLines(ctx, size, 'rgba(52, 168, 83, 0.14)', 6);
+
+  paintTerrainFoundation(ctx, size, snapshot, 0.22);
 
   if (networkGeoJson.features.length === 0) {
-    ctx.fillStyle = 'rgba(232, 234, 237, 0.68)';
-    ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('NO LOCATED NETWORK TELEMETRY', size / 2, size / 2);
+    drawDiscreetCornerNotice(ctx, size, 'No located network telemetry');
     return;
   }
 
+  // Pass 1: Strictly local heatmap plumes at measured coordinates (never extrapolated across voids)
   for (const feature of networkGeoJson.features) {
     const [lng, lat] = feature.geometry.coordinates;
     const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
@@ -324,37 +411,66 @@ function paintNetworkSurfaceTexture(
 
     const rgb =
       tier === 'strong'
-        ? '52, 168, 83'
+        ? '34, 197, 94'
         : tier === 'moderate'
-          ? '251, 188, 4'
+          ? '250, 204, 21'
           : tier === 'weak'
-            ? '234, 67, 53'
+            ? '239, 68, 68'
             : tier === 'loss'
-              ? '120, 124, 130'
+              ? '100, 116, 139'
               : null;
 
-    if (rgb) {
-      // Strictly local measured signal halo (~28px radius, never interpolated across empty space)
-      const grad = ctx.createRadialGradient(px, py, 2, px, py, 32);
-      grad.addColorStop(0, `rgba(${rgb}, 0.68)`);
-      grad.addColorStop(0.5, `rgba(${rgb}, 0.25)`);
-      grad.addColorStop(1, `rgba(${rgb}, 0)`);
-      ctx.fillStyle = grad;
+    if (!rgb) continue;
+    const radius = 44;
+    const grad = ctx.createRadialGradient(px, py, 3, px, py, radius);
+    grad.addColorStop(0, `rgba(${rgb}, 0.85)`);
+    grad.addColorStop(0.55, `rgba(${rgb}, 0.36)`);
+    grad.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pass 2: Sharp cartographic measurement nodes cleanly framed against terrain
+  for (const feature of networkGeoJson.features) {
+    const [lng, lat] = feature.geometry.coordinates;
+    const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
+    const px = xz.u * size;
+    const py = xz.v * size;
+    const tier = feature.properties.signalTier;
+
+    ctx.save();
+    if (tier === 'unmeasured') {
       ctx.beginPath();
-      ctx.arc(px, py, 32, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(154, 160, 166, 0.8)';
-      ctx.lineWidth = 2.5;
+      const hex =
+        tier === 'strong'
+          ? '#22C55E'
+          : tier === 'moderate'
+            ? '#FACC15'
+            : tier === 'weak'
+              ? '#EF4444'
+              : '#64748B';
       ctx.beginPath();
-      ctx.arc(px, py, 8, 0, Math.PI * 2);
+      ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = hex;
+      ctx.fill();
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = '#0F172A';
       ctx.stroke();
     }
+    ctx.restore();
   }
 }
 
 function paintHouseClustersSurfaceTexture(
   canvas: HTMLCanvasElement,
+  snapshot: HTMLCanvasElement | null,
   houseClustersGeoJson: HouseClusterGeoJson,
   bounds: SpatialGeoBounds,
   planeWidth: number,
@@ -363,64 +479,85 @@ function paintHouseClustersSurfaceTexture(
   const size = canvas.width;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(38, 35, 30, 0.34)';
-  ctx.fillRect(0, 0, size, size);
-  drawGridLines(ctx, size, 'rgba(245, 158, 11, 0.14)', 6);
+
+  paintTerrainFoundation(ctx, size, snapshot, 0.16);
 
   if (houseClustersGeoJson.features.length === 0) {
-    ctx.fillStyle = 'rgba(232, 234, 237, 0.68)';
-    ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('NO P.U. OBSERVATIONS RECORDED', size / 2, size / 2);
+    drawDiscreetCornerNotice(ctx, size, 'No P.U. observations recorded');
     return;
   }
 
+  // Subtle local footprint halos directly under cluster anchors
   for (const feature of houseClustersGeoJson.features) {
     const [lng, lat] = feature.geometry.coordinates;
     const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
     const px = xz.u * size;
     const py = xz.v * size;
     const isCluster = feature.properties.featureKind === 'observation-cluster';
-    const radius = isCluster ? 34 : 20;
+    const haloRadius = isCluster ? 44 : 26;
 
-    const grad = ctx.createRadialGradient(px, py, 2, px, py, radius);
+    const grad = ctx.createRadialGradient(px, py, 4, px, py, haloRadius);
     grad.addColorStop(
       0,
-      isCluster ? 'rgba(245, 158, 11, 0.55)' : 'rgba(253, 230, 138, 0.38)',
+      isCluster ? 'rgba(234, 88, 12, 0.48)' : 'rgba(2, 132, 199, 0.34)',
     );
-    grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.arc(px, py, haloRadius, 0, Math.PI * 2);
     ctx.fill();
   }
-}
 
-function createClusterBadgeTexture(label: string, isFocused: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = isFocused ? '#FBBF24' : '#2D3035';
-    ctx.beginPath();
-    ctx.arc(64, 64, 52, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = isFocused ? '#202124' : '#F59E0B';
-    ctx.stroke();
+  // Crisp flat geospatial cluster discs + observation counts on top of the terrain map
+  for (const feature of houseClustersGeoJson.features) {
+    const [lng, lat] = feature.geometry.coordinates;
+    const xz = geoToWorldXZ(lng, lat, bounds, planeWidth, planeDepth);
+    const px = xz.u * size;
+    const py = xz.v * size;
+    const isCluster = feature.properties.featureKind === 'observation-cluster';
+    const isUngrouped = feature.properties.featureKind === 'ungrouped-observation';
+    const focused = Boolean(feature.properties.isFocused);
+    const obsCount = feature.properties.puObservationCount ?? 1;
 
-    ctx.fillStyle = isFocused ? '#202124' : '#F8FAFC';
-    ctx.font = '700 44px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 64, 66);
+    ctx.save();
+    if (isCluster) {
+      const r = Math.min(34, 21 + obsCount * 2.2);
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = focused ? '#F59E0B' : '#EA580C';
+      ctx.fill();
+      ctx.lineWidth = focused ? 4.5 : 3.5;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
+
+      if (feature.properties.markerLabel) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 22px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(feature.properties.markerLabel, px, py + 1);
+      }
+    } else if (isUngrouped) {
+      ctx.beginPath();
+      ctx.arc(px, py, 14, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.78)';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#FBBF24';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, 14, 0, Math.PI * 2);
+      ctx.fillStyle = '#0284C7';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 export function Exploded3DViewport({
@@ -483,7 +620,7 @@ export function Exploded3DViewport({
   const sceneHandlesRef = useRef<{
     requestRender: () => void;
     rebuildGeometryForData: () => void;
-    updateBaseMapCanvas: () => void;
+    repaintAllSurfaces: () => void;
     updateInspectionPin: () => void;
     triggerResetCamera: () => void;
     camera: THREE.PerspectiveCamera;
@@ -530,7 +667,7 @@ export function Exploded3DViewport({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x202124, 1);
@@ -540,7 +677,7 @@ export function Exploded3DViewport({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x202124);
-    scene.fog = new THREE.FogExp2(0x202124, 0.011);
+    scene.fog = new THREE.FogExp2(0x202124, 0.009);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(
@@ -572,11 +709,10 @@ export function Exploded3DViewport({
     controls.maxDistance = 30;
     controls.update();
 
-    // Balanced 3-point studio lighting + cool sky/ground fill
-    const hemiLight = new THREE.HemisphereLight(0x9dc2e8, 0x1b1d20, 0.95);
+    const hemiLight = new THREE.HemisphereLight(0xf3f6fa, 0x26292e, 1.15);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff6ec, 1.72);
+    const keyLight = new THREE.DirectionalLight(0xfff9f2, 1.45);
     keyLight.position.set(10, 18, 11);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -590,17 +726,15 @@ export function Exploded3DViewport({
     keyLight.shadow.normalBias = 0.025;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdce8f5, 0.58);
+    const rimLight = new THREE.DirectionalLight(0xdce8f5, 0.52);
     rimLight.position.set(-11, 9, -10);
     scene.add(rimLight);
 
-    // Master Stack Group aligned to world origin
     const stackGroup = new THREE.Group();
     scene.add(stackGroup);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-    // Build 5 Layer Groups + Shared Corner Guides + Inspection Marker
     const layerGroups: Record<ExplodedLayerId, THREE.Group> = {
       'base-map': new THREE.Group(),
       'users-per-neighbourhood': new THREE.Group(),
@@ -619,6 +753,10 @@ export function Exploded3DViewport({
       ExplodedLayerId,
       THREE.CanvasTexture
     >;
+    const layerTopMats: Record<ExplodedLayerId, THREE.MeshStandardMaterial> = {} as Record<
+      ExplodedLayerId,
+      THREE.MeshStandardMaterial
+    >;
     const layerBorderMats: Record<ExplodedLayerId, THREE.LineBasicMaterial> = {} as Record<
       ExplodedLayerId,
       THREE.LineBasicMaterial
@@ -627,13 +765,6 @@ export function Exploded3DViewport({
       ExplodedLayerId,
       THREE.MeshStandardMaterial
     >;
-    const layerDataGroups: Record<ExplodedLayerId, THREE.Group> = {
-      'base-map': new THREE.Group(),
-      'users-per-neighbourhood': new THREE.Group(),
-      routes: new THREE.Group(),
-      'network-strength': new THREE.Group(),
-      'house-clusters': new THREE.Group(),
-    };
     const layerY: Record<ExplodedLayerId, number> = {
       'base-map': 0,
       'users-per-neighbourhood': EXPLODED_3D_LAYER_SPACING,
@@ -680,8 +811,8 @@ export function Exploded3DViewport({
 
     APPROVED_EXPLODED_LAYER_DEFINITIONS.forEach((def, idx) => {
       const canvas = layerTopCanvases[def.id];
-      canvas.width = def.id === 'base-map' ? 1024 : 1024;
-      canvas.height = def.id === 'base-map' ? 1024 : 1024;
+      canvas.width = 1024;
+      canvas.height = 1024;
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -696,25 +827,33 @@ export function Exploded3DViewport({
       structureMeshesGroup.set(def.id, structGrp);
       grp.add(structGrp);
 
-      const dataGrp = layerDataGroups[def.id];
-      grp.add(dataGrp);
-
+      // Solid opaque architectural stone-slate plinth for all 5 cartographic layers
       layerSlabMats[def.id] = new THREE.MeshStandardMaterial({
-        color: def.id === 'base-map' ? 0x2a2d32 : 0x30333a,
-        roughness: def.id === 'base-map' ? 0.65 : 0.38,
-        metalness: def.id === 'base-map' ? 0.15 : 0.22,
-        transparent: def.id !== 'base-map',
-        opacity: def.id === 'base-map' ? 1 : 0.42,
+        color: def.id === 'base-map' ? 0x35383e : 0x2c2f35,
+        roughness: 0.72,
+        metalness: 0.08,
+        transparent: false,
+        opacity: 1,
+      });
+
+      layerTopMats[def.id] = new THREE.MeshStandardMaterial({
+        map: tex,
+        color: 0xffffff,
+        transparent: false,
+        roughness: 0.85,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       });
 
       layerBorderMats[def.id] = new THREE.LineBasicMaterial({
         color: LAYER_ACCENT_HEX[def.id],
         transparent: true,
-        opacity: 0.58,
+        opacity: 0.65,
       });
     });
 
-    // Build slab geometries for current bounds aspect
     function rebuildSlabFrames() {
       const w = EXPLODED_3D_WORLD_WIDTH;
       const d = planeDepthRef.current;
@@ -730,7 +869,6 @@ export function Exploded3DViewport({
             ? EXPLODED_3D_BASE_THICKNESS
             : EXPLODED_3D_SLAB_THICKNESS;
 
-        // Slab structural plinth
         const slabGeo = new THREE.BoxGeometry(w, thickness, d);
         const slabMesh = new THREE.Mesh(slabGeo, layerSlabMats[def.id]);
         slabMesh.position.y = -thickness / 2;
@@ -739,43 +877,30 @@ export function Exploded3DViewport({
         slabMesh.userData.layerId = def.id;
         structGrp.add(slabMesh);
 
-        // Top geographic surface plane with exact conformal UVs
         const topGeo = new THREE.PlaneGeometry(w, d);
-        const isBase = def.id === 'base-map';
-        const topMat = new THREE.MeshStandardMaterial({
-          map: layerTopTextures[def.id],
-          transparent: !isBase,
-          roughness: isBase ? 0.82 : 0.42,
-          metalness: 0.04,
-          depthWrite: isBase,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
-        });
-        const topMesh = new THREE.Mesh(topGeo, topMat);
+        const topMesh = new THREE.Mesh(topGeo, layerTopMats[def.id]);
         topMesh.rotation.x = -Math.PI / 2;
-        topMesh.position.y = 0.003;
+        topMesh.position.y = 0.004;
         topMesh.receiveShadow = !isSoftwareGl;
         topMesh.userData.layerId = def.id;
         structGrp.add(topMesh);
         pickMeshes.push(topMesh);
 
-        // Perimeter rim highlight outline
         const edgeGeo = new THREE.EdgesGeometry(slabGeo);
         const edgeLines = new THREE.LineSegments(edgeGeo, layerBorderMats[def.id]);
         edgeLines.position.y = -thickness / 2;
         structGrp.add(edgeLines);
       });
 
-      // Corner guide rails spanning [0 .. stackTop] tying all 5 WGS84 corners vertically
+      // Faint WGS84 corner registration lines linking all 5 horizontal map slabs
       disposeObjectTree(guidePostsGroup);
-      const stackMaxH = (EXPLODED_3D_LAYER_COUNT - 1) * EXPLODED_3D_LAYER_SPACING + 0.35;
+      const stackMaxH = (EXPLODED_3D_LAYER_COUNT - 1) * EXPLODED_3D_LAYER_SPACING + 0.12;
       const postMat = new THREE.LineDashedMaterial({
         color: 0x9aa0a6,
-        dashSize: 0.16,
-        gapSize: 0.12,
+        dashSize: 0.14,
+        gapSize: 0.14,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.3,
       });
       const corners: [number, number][] = [
         [-w / 2, -d / 2],
@@ -793,10 +918,10 @@ export function Exploded3DViewport({
         guidePostsGroup.add(line);
       });
 
-      // Build persistent 3D long-press crosshair beacon
+      // 3D long-press inspection beacon
       disposeObjectTree(inspectionGroup);
-      const spineHeight = stackMaxH + 0.5;
-      const spineGeo = new THREE.CylinderGeometry(0.028, 0.028, spineHeight, 10);
+      const spineHeight = stackMaxH + 0.45;
+      const spineGeo = new THREE.CylinderGeometry(0.024, 0.024, spineHeight, 10);
       const spineMat = new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         emissive: 0xe8eaed,
@@ -807,18 +932,18 @@ export function Exploded3DViewport({
       spine.position.y = spineHeight / 2;
       inspectionGroup.add(spine);
 
-      const ringGeo = new THREE.RingGeometry(0.16, 0.26, 28);
+      const ringGeo = new THREE.RingGeometry(0.14, 0.24, 28);
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         side: THREE.DoubleSide,
       });
       const baseRing = new THREE.Mesh(ringGeo, ringMat);
       baseRing.rotation.x = -Math.PI / 2;
-      baseRing.position.y = 0.03;
+      baseRing.position.y = 0.025;
       inspectionGroup.add(baseRing);
 
       const headBall = new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 16, 16),
+        new THREE.SphereGeometry(0.11, 16, 16),
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
           emissive: 0xe8eaed,
@@ -830,34 +955,21 @@ export function Exploded3DViewport({
       inspectionGroup.add(headBall);
     }
 
-    function updateBaseMapCanvas() {
-      paintBaseMapTexture(
-        layerTopCanvases['base-map'],
-        baseMapSnapshotRef.current,
-      );
-      layerTopTextures['base-map'].needsUpdate = true;
-      requestRender();
-    }
-
-    function rebuildGeometryForData() {
-      rebuildSlabFrames();
+    function repaintAllSurfaces() {
+      const snap = baseMapSnapshotRef.current;
       const b = boundsRef.current;
       const w = EXPLODED_3D_WORLD_WIDTH;
       const d = planeDepthRef.current;
 
-      // 1. Base Map & 2. Users per Neighbourhood textures
-      paintBaseMapTexture(
-        layerTopCanvases['base-map'],
-        baseMapSnapshotRef.current,
-      );
+      paintBaseMapTexture(layerTopCanvases['base-map'], snap);
       layerTopTextures['base-map'].needsUpdate = true;
 
-      paintNeighbourhoodTexture(layerTopCanvases['users-per-neighbourhood']);
+      paintNeighbourhoodTexture(layerTopCanvases['users-per-neighbourhood'], snap);
       layerTopTextures['users-per-neighbourhood'].needsUpdate = true;
 
-      // 3. Routes plane texture + true 3D TubeGeometry ribbons + start/end nodes
       paintRoutesSurfaceTexture(
         layerTopCanvases.routes,
+        snap,
         routesGeoJsonRef.current,
         b,
         w,
@@ -865,78 +977,9 @@ export function Exploded3DViewport({
       );
       layerTopTextures.routes.needsUpdate = true;
 
-      const routeDataGrp = layerDataGroups.routes;
-      disposeObjectTree(routeDataGrp);
-      const activeTubeMat = new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.35,
-        roughness: 0.32,
-        metalness: 0.12,
-      });
-      const doneTubeMat = new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.22,
-        roughness: 0.38,
-        metalness: 0.1,
-      });
-      const gapTubeMat = new THREE.MeshStandardMaterial({
-        color: 0xf59e0b,
-        emissive: 0xb45309,
-        emissiveIntensity: 0.25,
-        roughness: 0.4,
-      });
-      const routeNodeGeo = new THREE.SphereGeometry(0.11, 14, 14);
-      const routeNodeMat = new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        emissive: 0x7dd3fc,
-        emissiveIntensity: 0.32,
-        roughness: 0.25,
-      });
-
-      for (const feat of routesGeoJsonRef.current.features) {
-        if (feat.geometry.type === 'LineString') {
-          const pts: THREE.Vector3[] = [];
-          for (const [lng, lat] of feat.geometry.coordinates) {
-            const xz = geoToWorldXZ(lng, lat, b, w, d);
-            const pt = new THREE.Vector3(xz.x, 0.055, xz.z);
-            if (pts.length === 0 || pts[pts.length - 1].distanceTo(pt) > 0.04) {
-              pts.push(pt);
-            }
-          }
-          if (pts.length >= 2) {
-            const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.25);
-            const segs = Math.min(180, Math.max(12, pts.length * 3));
-            const tubeGeo = new THREE.TubeGeometry(curve, segs, 0.045, 8, false);
-            const mat = feat.properties.interrupted
-              ? gapTubeMat
-              : feat.properties.sessionStatus === 'active'
-                ? activeTubeMat
-                : doneTubeMat;
-            const tubeMesh = new THREE.Mesh(tubeGeo, mat);
-            tubeMesh.castShadow = !isSoftwareGl;
-            routeDataGrp.add(tubeMesh);
-
-            const startNode = new THREE.Mesh(routeNodeGeo, routeNodeMat);
-            startNode.position.copy(pts[0]);
-            routeDataGrp.add(startNode);
-            const endNode = new THREE.Mesh(routeNodeGeo, routeNodeMat);
-            endNode.position.copy(pts[pts.length - 1]);
-            routeDataGrp.add(endNode);
-          }
-        } else if (feat.geometry.type === 'Point') {
-          const [lng, lat] = feat.geometry.coordinates;
-          const xz = geoToWorldXZ(lng, lat, b, w, d);
-          const node = new THREE.Mesh(routeNodeGeo, routeNodeMat);
-          node.position.set(xz.x, 0.06, xz.z);
-          routeDataGrp.add(node);
-        }
-      }
-
-      // 4. Network Strength plane texture + 3D signal beacons
       paintNetworkSurfaceTexture(
         layerTopCanvases['network-strength'],
+        snap,
         networkGeoJsonRef.current,
         b,
         w,
@@ -944,65 +987,9 @@ export function Exploded3DViewport({
       );
       layerTopTextures['network-strength'].needsUpdate = true;
 
-      const netDataGrp = layerDataGroups['network-strength'];
-      disposeObjectTree(netDataGrp);
-
-      const tierColors: Record<string, number> = {
-        strong: 0x34a853,
-        moderate: 0xfbbc04,
-        weak: 0xea4335,
-        loss: 0x787c82,
-      };
-      const tierHeights: Record<string, number> = {
-        strong: 0.34,
-        moderate: 0.24,
-        weak: 0.16,
-        loss: 0.1,
-      };
-
-      const netFeatures = networkGeoJsonRef.current.features;
-      const netColGeo = new THREE.CylinderGeometry(0.068, 0.095, 1, 14);
-      const netUnmeasuredGeo = new THREE.TorusGeometry(0.095, 0.024, 8, 18);
-
-      netFeatures.forEach((feat) => {
-        const [lng, lat] = feat.geometry.coordinates;
-        const xz = geoToWorldXZ(lng, lat, b, w, d);
-        const tier = feat.properties.signalTier;
-
-        if (tier === 'unmeasured') {
-          const ring = new THREE.Mesh(
-            netUnmeasuredGeo,
-            new THREE.MeshStandardMaterial({
-              color: 0x9aa0a6,
-              roughness: 0.5,
-            }),
-          );
-          ring.rotation.x = Math.PI / 2;
-          ring.position.set(xz.x, 0.03, xz.z);
-          netDataGrp.add(ring);
-          return;
-        }
-
-        const color = tierColors[tier] ?? 0x787c82;
-        const h = tierHeights[tier] ?? 0.16;
-        const col = new THREE.Mesh(
-          netColGeo,
-          new THREE.MeshStandardMaterial({
-            color,
-            emissive: color,
-            emissiveIntensity: 0.28,
-            roughness: 0.32,
-          }),
-        );
-        col.scale.set(1, h, 1);
-        col.position.set(xz.x, h / 2 + 0.004, xz.z);
-        col.castShadow = !isSoftwareGl;
-        netDataGrp.add(col);
-      });
-
-      // 5. House Clusters plane texture + 3D P.U. markers + vertical alignment stems to Base Map
       paintHouseClustersSurfaceTexture(
         layerTopCanvases['house-clusters'],
+        snap,
         houseClustersGeoJsonRef.current,
         b,
         w,
@@ -1010,66 +997,12 @@ export function Exploded3DViewport({
       );
       layerTopTextures['house-clusters'].needsUpdate = true;
 
-      const hcDataGrp = layerDataGroups['house-clusters'];
-      disposeObjectTree(hcDataGrp);
-      const stemDropH = 4 * EXPLODED_3D_LAYER_SPACING;
-      const stemGeo = new THREE.CylinderGeometry(0.015, 0.015, stemDropH, 6);
-      const stemMat = new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
-        transparent: true,
-        opacity: 0.42,
-      });
-
-      for (const feat of houseClustersGeoJsonRef.current.features) {
-        const [lng, lat] = feat.geometry.coordinates;
-        const xz = geoToWorldXZ(lng, lat, b, w, d);
-        const isCluster = feat.properties.featureKind === 'observation-cluster';
-        const isUngrouped = feat.properties.featureKind === 'ungrouped-observation';
-        const obsCount = feat.properties.puObservationCount ?? 1;
-        const focused = Boolean(feat.properties.isFocused);
-        const radius = isCluster
-          ? Math.min(0.46, 0.24 + obsCount * 0.032)
-          : 0.17;
-        const discH = isCluster ? 0.14 : 0.08;
-
-        // Vertical alignment stem piercing cleanly down toward Base Map plane
-        const stem = new THREE.Mesh(stemGeo, stemMat);
-        stem.position.set(xz.x, -stemDropH / 2, xz.z);
-        hcDataGrp.add(stem);
-
-        const disc = new THREE.Mesh(
-          new THREE.CylinderGeometry(radius, radius * 1.08, discH, 24),
-          new THREE.MeshStandardMaterial({
-            color: isUngrouped ? 0x6b7280 : isCluster ? 0xf59e0b : 0xfde68a,
-            emissive: isCluster ? 0xd97706 : 0x78350f,
-            emissiveIntensity: focused ? 0.55 : isCluster ? 0.3 : 0.15,
-            roughness: 0.28,
-            metalness: 0.18,
-          }),
-        );
-        disc.position.set(xz.x, discH / 2 + 0.01, xz.z);
-        disc.castShadow = !isSoftwareGl;
-        hcDataGrp.add(disc);
-
-        if (isCluster && feat.properties.markerLabel) {
-          const spriteTex = createClusterBadgeTexture(
-            feat.properties.markerLabel,
-            focused,
-          );
-          const spriteMat = new THREE.SpriteMaterial({
-            map: spriteTex,
-            transparent: true,
-            depthTest: false,
-          });
-          const sprite = new THREE.Sprite(spriteMat);
-          sprite.scale.set(0.56, 0.56, 1);
-          sprite.position.set(xz.x, discH + 0.38, xz.z);
-          sprite.renderOrder = 20;
-          hcDataGrp.add(sprite);
-        }
-      }
-
       requestRender();
+    }
+
+    function rebuildGeometryForData() {
+      rebuildSlabFrames();
+      repaintAllSurfaces();
     }
 
     function updateInspectionPin() {
@@ -1097,7 +1030,6 @@ export function Exploded3DViewport({
     ): ProjectedEdgeCallout[] {
       const w = EXPLODED_3D_WORLD_WIDTH;
       const d = planeDepthRef.current;
-      // Pick which corner of the stack projects farthest right on screen so labels sit cleanly on one flank
       const corners: [number, number][] = [
         [w / 2, -d / 2],
         [w / 2, d / 2],
@@ -1119,7 +1051,7 @@ export function Exploded3DViewport({
       const getSublabel = (id: ExplodedLayerId): string => {
         switch (id) {
           case 'base-map':
-            return 'Base surface';
+            return 'Terrain foundation';
           case 'users-per-neighbourhood':
             return 'No dataset';
           case 'routes':
@@ -1152,7 +1084,6 @@ export function Exploded3DViewport({
         };
       });
 
-      // Top-down vertical screen sort (highest physical plane first) + non-overlapping safe clamping
       raw.sort((a, b) => a.y - b.y);
       const safeTop = 76;
       const safeBottom = Math.max(safeTop + 120, viewH - 220);
@@ -1178,7 +1109,6 @@ export function Exploded3DViewport({
       return placed;
     }
 
-    // Smooth camera reset state & coalesced on-demand rendering loop
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -1221,7 +1151,6 @@ export function Exploded3DViewport({
 
         let needsMoreFrames = false;
 
-        // Damped layer elevation focus + smooth visibility transitions
         const selectedIdx = selectedLayerIdRef.current
           ? APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
               (l) => l.id === selectedLayerIdRef.current,
@@ -1247,15 +1176,15 @@ export function Exploded3DViewport({
           borderMat.color.setHex(
             isSelected ? 0xffffff : LAYER_ACCENT_HEX[def.id],
           );
-          borderMat.opacity = isSelected ? 0.96 : 0.56;
+          borderMat.opacity = isSelected ? 0.98 : 0.6;
 
-          const slabMat = layerSlabMats[def.id];
-          if (def.id !== 'base-map') {
-            slabMat.opacity = isSelected ? 0.64 : focusedIdx !== null ? 0.28 : 0.42;
-          }
+          // Keep all terrain slabs solid & legible; gently dim unfocused siblings when one layer is isolated
+          const topMat = layerTopMats[def.id];
+          topMat.color.setHex(
+            focusedIdx === null || isSelected ? 0xffffff : 0xb8bec6,
+          );
         });
 
-        // Smooth camera orientation reset animation
         if (activeResetTarget) {
           _vec3A.set(...activeResetTarget.position);
           _vec3B.set(...activeResetTarget.target);
@@ -1342,7 +1271,7 @@ export function Exploded3DViewport({
     sceneHandlesRef.current = {
       requestRender,
       rebuildGeometryForData,
-      updateBaseMapCanvas,
+      repaintAllSurfaces,
       updateInspectionPin,
       triggerResetCamera: () => {
         const w = Math.max(320, mount.clientWidth || window.innerWidth);
@@ -1378,6 +1307,7 @@ export function Exploded3DViewport({
 
       disposeObjectTree(stackGroup);
       Object.values(layerTopTextures).forEach((t) => t.dispose());
+      Object.values(layerTopMats).forEach((m) => m.dispose());
       Object.values(layerSlabMats).forEach((m) => m.dispose());
       Object.values(layerBorderMats).forEach((m) => m.dispose());
       groundShadowTex.dispose();
@@ -1391,9 +1321,9 @@ export function Exploded3DViewport({
     sceneHandlesRef.current?.rebuildGeometryForData();
   }, [bounds, routesGeoJson, networkGeoJson, houseClustersGeoJson]);
 
-  // Trigger Base Map CanvasTexture update when MapLibre snapshot finishes
+  // Repaint ALL 5 terrain-backed layer textures when MapLibre Terrain snapshot updates
   useEffect(() => {
-    sceneHandlesRef.current?.updateBaseMapCanvas();
+    sceneHandlesRef.current?.repaintAllSurfaces();
   }, [baseMapSnapshot, baseMapSnapshotNonce]);
 
   // Trigger render when layer visibility or focus changes
@@ -1436,7 +1366,6 @@ export function Exploded3DViewport({
       const hits = raycaster.intersectObjects(visiblePickMeshes, false);
 
       if (hits.length > 0) {
-        // Prioritize currently selected layer if the ray passes through it, otherwise top hit
         const preferred =
           selectedLayerIdRef.current !== null
             ? hits.find(
@@ -1449,7 +1378,6 @@ export function Exploded3DViewport({
         };
       }
 
-      // Fallback plane intersection onto selected layer or Base Map horizontal plane
       const fallbackY = selectedLayerIdRef.current
         ? handles.layerY[selectedLayerIdRef.current] ?? 0
         : 0;
@@ -1573,14 +1501,12 @@ export function Exploded3DViewport({
       onPointerCancel={handlePointerUpOrCancel}
       className="fixed inset-0 z-10 overflow-hidden bg-[#202124] touch-none select-none"
     >
-      {/* Dedicated WebGL Canvas Container */}
       <div
         ref={mountRef}
         data-testid="exploded-3d-canvas-host"
         className="h-full w-full touch-none"
       />
 
-      {/* Non-overlapping Projected Plane Callouts */}
       <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
         {edgeCallouts.map((tag) => {
           const isSelected = selectedLayerId === tag.layerId;

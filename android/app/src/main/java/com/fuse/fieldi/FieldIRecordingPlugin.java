@@ -313,6 +313,7 @@ public class FieldIRecordingPlugin extends Plugin implements FieldILocationServi
         ret.put("backgroundPermission", getBackgroundLocationStatus());
         ret.put("gpsEnabled", isGpsEnabled());
         ret.put("networkMonitoring", FieldILocationService.isNetworkMonitoring());
+        ret.put("sensorSupport", FieldILocationService.getSensorSupportMode(ctx));
         call.resolve(ret);
     }
 

@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import {
   AREA_COVERED_MAP_STYLES,
+  readStoredAreaCoveredMapStyle,
+  writeStoredAreaCoveredMapStyle,
   type AreaCoveredMapStyleId,
 } from '../../data/analyticsVisualFixtures';
 import {
@@ -80,6 +82,7 @@ const AC_ROUTES_INTERRUPTED_LAYER_ID = 'ac-routes-interrupted';
 const AC_ROUTES_POINTS_LAYER_ID = 'ac-routes-points';
 
 const AC_NETWORK_SOURCE_ID = 'ac-network-source';
+const AC_NETWORK_HEATMAP_LAYER_ID = 'ac-network-heatmap';
 const AC_NETWORK_POINTS_LAYER_ID = 'ac-network-points';
 const AC_NETWORK_UNMEASURED_LAYER_ID = 'ac-network-unmeasured';
 
@@ -213,31 +216,18 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
       </svg>
     );
   }
-  if (styleId === 'street') {
-    return (
-      <svg
-        viewBox="0 0 28 24"
-        className="h-6 w-7 shrink-0 rounded-[6px] border border-black/15"
-        aria-hidden="true"
-      >
-        <rect width="28" height="24" fill="#F2F1EC" />
-        <rect x="3" y="3" width="8" height="6" rx="1" fill="#D5DEC8" />
-        <path d="M0 12 L28 12" stroke="#D9A85B" strokeWidth="2.2" />
-        <path d="M14 0 L14 24" stroke="#8C949A" strokeWidth="1.6" />
-        <path d="M0 19 L28 6" stroke="#B6BDC2" strokeWidth="1.2" />
-      </svg>
-    );
-  }
   return (
     <svg
       viewBox="0 0 28 24"
       className="h-6 w-7 shrink-0 rounded-[6px] border border-white/15"
       aria-hidden="true"
     >
-      <rect width="28" height="24" fill="#23262B" />
-      <path d="M0 8 L28 18" stroke="#4D5156" strokeWidth="1.6" />
-      <path d="M12 0 L16 24" stroke="#5F6368" strokeWidth="1.8" />
-      <path d="M0 18 L28 6" stroke="#3C4043" strokeWidth="1.2" />
+      <rect width="28" height="24" fill="#1D2025" />
+      <path d="M0 14 L28 10" stroke="#373C44" strokeWidth="1.3" />
+      <circle cx="11" cy="11" r="6.5" fill="rgba(52, 168, 83, 0.36)" />
+      <circle cx="11" cy="11" r="3.4" fill="#34A853" />
+      <circle cx="19" cy="15" r="5" fill="rgba(251, 188, 4, 0.42)" />
+      <circle cx="19" cy="15" r="2.2" fill="#FBBC04" />
     </svg>
   );
 }
@@ -288,11 +278,17 @@ export function AreaCoveredScreen({
 
   const [activeToolbar, setActiveToolbar] =
     useState<AreaCoveredActiveToolbar>('none');
-  const [mapStyle, setMapStyle] = useState<AreaCoveredMapStyleId>('default');
+  const [mapStyle, setMapStyle] = useState<AreaCoveredMapStyleId>(() =>
+    readStoredAreaCoveredMapStyle(),
+  );
   const [styleErrorMessage, setStyleErrorMessage] = useState<string | null>(
     null,
   );
   const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+
+  useEffect(() => {
+    writeStoredAreaCoveredMapStyle(mapStyle);
+  }, [mapStyle]);
 
   // Exploded Mode state (CTA 2 direct entry)
   const [explodedMode, setExplodedMode] = useState(false);
@@ -757,8 +753,10 @@ export function AreaCoveredScreen({
       map.setLayoutProperty(AC_ROUTES_POINTS_LAYER_ID, 'visibility', routeVis);
     }
 
-    // 3. Network Strength Measurements
+    // 3. Network Strength Measurements & Genuine Measurement Heat Overlay
     const netVis = showNetwork ? 'visible' : 'none';
+    const heatVis =
+      !inExploded && mapStyleRef.current === 'heat' ? 'visible' : 'none';
     const netSource = map.getSource(AC_NETWORK_SOURCE_ID) as
       | { setData?: (d: NetworkStrengthGeoJson) => void }
       | undefined;
@@ -769,6 +767,71 @@ export function AreaCoveredScreen({
         type: 'geojson',
         data: networkRef.current as never,
       });
+    }
+
+    if (!map.getLayer(AC_NETWORK_HEATMAP_LAYER_ID)) {
+      map.addLayer({
+        id: AC_NETWORK_HEATMAP_LAYER_ID,
+        type: 'heatmap',
+        source: AC_NETWORK_SOURCE_ID,
+        filter: ['!=', ['get', 'signalTier'], 'unmeasured'],
+        layout: { visibility: heatVis },
+        paint: {
+          'heatmap-weight': [
+            'match',
+            ['get', 'signalTier'],
+            'strong',
+            1.0,
+            'moderate',
+            0.68,
+            'weak',
+            0.38,
+            'loss',
+            0.14,
+            0,
+          ],
+          'heatmap-intensity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            0.9,
+            16,
+            1.55,
+          ],
+          'heatmap-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            14,
+            16,
+            28,
+          ],
+          'heatmap-opacity': 0.86,
+          'heatmap-color': [
+            'interpolate',
+            ['linear'],
+            ['heatmap-density'],
+            0,
+            'rgba(0, 0, 0, 0)',
+            0.18,
+            'rgba(107, 114, 128, 0.55)',
+            0.42,
+            'rgba(234, 67, 53, 0.78)',
+            0.7,
+            'rgba(251, 188, 4, 0.88)',
+            1.0,
+            'rgba(52, 168, 83, 0.96)',
+          ],
+        },
+      });
+    } else {
+      map.setLayoutProperty(
+        AC_NETWORK_HEATMAP_LAYER_ID,
+        'visibility',
+        heatVis,
+      );
     }
 
     const netStroke = inExploded ? '#202124' : isLight ? '#FFFFFF' : '#202124';
@@ -802,7 +865,8 @@ export function AreaCoveredScreen({
           ],
           'circle-stroke-color': netStroke,
           'circle-stroke-width': 1.8,
-          'circle-opacity': 0.94,
+          'circle-opacity':
+            !inExploded && mapStyleRef.current === 'heat' ? 0.85 : 0.94,
         },
       });
     } else {
@@ -1292,14 +1356,18 @@ export function AreaCoveredScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryNonce]);
 
-  // Apply genuine Area Covered map styles (`default`, `street`, `terrain`, `satellite`) preserving camera & overlays
+  // Apply genuine Area Covered map styles (`satellite`, `terrain`, `heat`), and lock Exploded Mode foundation to daylight Terrain relief
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
 
     let cancelled = false;
-    const styleTheme: UiTheme = explodedMode ? 'dark' : activeTheme;
-    const sig = `${mapStyle}:${styleTheme}:${viewMode}:${effectiveBaseMapVisible}:${retryNonce}`;
+    const effectiveStyleId: AreaCoveredMapStyleId = explodedMode
+      ? 'terrain'
+      : mapStyle;
+    const styleTheme: UiTheme = explodedMode ? 'light' : activeTheme;
+    const effectiveView = explodedMode && pulledLayerId === null ? '2d' : viewMode;
+    const sig = `${effectiveStyleId}:${styleTheme}:${effectiveView}:${effectiveBaseMapVisible}:${retryNonce}`;
     if (styleSigRef.current === sig) return;
 
     const reqId = ++activeStyleRequestRef.current;
@@ -1307,9 +1375,9 @@ export function AreaCoveredScreen({
     setLiveMapState((prev) => (prev === 'fallback' ? 'loading' : prev));
 
     resolveAreaCoveredMapStyleSpec({
-      styleId: mapStyle,
+      styleId: effectiveStyleId,
       theme: styleTheme,
-      viewMode,
+      viewMode: effectiveView,
       baseMapVisible: effectiveBaseMapVisible,
     }).then((result) => {
       if (cancelled || !mapInstanceRef.current || reqId !== activeStyleRequestRef.current) {
@@ -1317,7 +1385,7 @@ export function AreaCoveredScreen({
       }
       if (!result.ready) {
         setStyleErrorMessage(
-          result.message || `Unable to load "${mapStyle}" map style.`,
+          result.message || `Unable to load "${effectiveStyleId}" map style.`,
         );
         setLiveMapState('fallback');
         return;
@@ -1334,10 +1402,34 @@ export function AreaCoveredScreen({
         if (cancelled || !mapInstanceRef.current || reqId !== activeStyleRequestRef.current) {
           return;
         }
-        map.jumpTo({ center, zoom, bearing, pitch });
-        syncAllMapLayers(map);
-        if (!hasFittedInitialBoundsRef.current) {
-          fitMapToCoverageBounds(map, true);
+        if (explodedModeRef.current && pulledLayerIdRef.current === null) {
+          const b = explodedBoundsRef.current;
+          map.fitBounds(
+            [
+              [b.west, b.south],
+              [b.east, b.north],
+            ],
+            {
+              padding: 20,
+              bearing: 0,
+              pitch: 0,
+              maxZoom: 17,
+              duration: 0,
+            },
+          );
+          syncAllMapLayers(map);
+          captureBaseMapSnapshot(map, b);
+          map.once('idle', () => {
+            if (!cancelled && mapInstanceRef.current) {
+              captureBaseMapSnapshot(mapInstanceRef.current, explodedBoundsRef.current);
+            }
+          });
+        } else {
+          map.jumpTo({ center, zoom, bearing, pitch });
+          syncAllMapLayers(map);
+          if (!hasFittedInitialBoundsRef.current) {
+            fitMapToCoverageBounds(map, true);
+          }
         }
         syncProjectedGeometry(map);
         setStyleErrorMessage(null);
@@ -1352,6 +1444,7 @@ export function AreaCoveredScreen({
     mapStyle,
     activeTheme,
     explodedMode,
+    pulledLayerId,
     viewMode,
     effectiveBaseMapVisible,
     mapReady,
@@ -1359,6 +1452,7 @@ export function AreaCoveredScreen({
     syncAllMapLayers,
     fitMapToCoverageBounds,
     syncProjectedGeometry,
+    captureBaseMapSnapshot,
   ]);
 
   // Keep live GeoJSON data and layer visibility synchronized across Area Covered and Exploded modes
@@ -1639,20 +1733,26 @@ export function AreaCoveredScreen({
   }, [inspectionTarget, pulledLayerId, analytics, currentZoom]);
 
   const fallbackFilterClass =
-    mapStyle === 'street'
-      ? 'grayscale brightness-[0.88] contrast-[1.15]'
-      : mapStyle === 'terrain'
-        ? 'sepia-[0.25] brightness-[0.82] contrast-[1.12]'
-        : mapStyle === 'satellite'
-          ? 'brightness-[0.9] contrast-[1.06] saturate-[1.08]'
-          : activeTheme === 'dark'
-            ? 'brightness-[0.72] contrast-[1.08] saturate-[0.78]'
-            : 'brightness-[0.92] contrast-[1.05] saturate-[0.9]';
+    mapStyle === 'terrain'
+      ? 'sepia-[0.25] brightness-[0.82] contrast-[1.12]'
+      : mapStyle === 'satellite'
+        ? 'brightness-[0.9] contrast-[1.06] saturate-[1.08]'
+        : activeTheme === 'dark'
+          ? 'grayscale brightness-[0.68] contrast-[1.12]'
+          : 'grayscale brightness-[0.9] contrast-[1.08]';
 
   const fallbackTilt =
     viewMode === '3d'
       ? 'perspective(900px) rotateX(18deg) scale(1.1)'
       : undefined;
+
+  const measuredNetworkPointCount = useMemo(
+    () =>
+      analytics.filteredNetworkGeoJson.features.filter(
+        (feature) => feature.properties.signalTier !== 'unmeasured',
+      ).length,
+    [analytics.filteredNetworkGeoJson.features],
+  );
 
   const hasAnyGeoData =
     analytics.totalGpsSampleCount > 0 ||
@@ -1893,10 +1993,11 @@ export function AreaCoveredScreen({
         />
       ) : (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding">
-          {/* Status / Error / Selection Chip Row above Dock */}
+          {/* Status / Error / Selection / Heat Empty Chip Row above Dock */}
           {liveMapState === 'loading' ||
           liveMapState === 'fallback' ||
           styleErrorMessage ||
+          (mapStyle === 'heat' && measuredNetworkPointCount === 0) ||
           !hasAnyGeoData ||
           selectedFeature ? (
             <div className="mb-2 flex w-full max-w-[480px] flex-wrap items-center justify-between gap-2 px-0.5">
@@ -1957,6 +2058,10 @@ export function AreaCoveredScreen({
                     <X className="h-3 w-3" strokeWidth={2.2} />
                   </button>
                 </div>
+              ) : mapStyle === 'heat' && measuredNetworkPointCount === 0 ? (
+                <span className="truncate rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[10.5px] font-medium text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
+                  No measured signal data for heat layer
+                </span>
               ) : !hasAnyGeoData ? (
                 <span className="truncate rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1 text-[10.5px] font-medium text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
                   No recorded geographic coverage yet
@@ -2190,7 +2295,7 @@ export function AreaCoveredScreen({
                       {activeToolbar === 'mapAppearance' ? (
                         <div
                           data-tray-content="mapAppearance"
-                          className="grid h-full w-full grid-cols-2 gap-2"
+                          className="grid h-full w-full grid-cols-3 gap-2"
                         >
                           {AREA_COVERED_MAP_STYLES.map((style) => {
                             const isSelected = mapStyle === style.id;
@@ -2201,7 +2306,7 @@ export function AreaCoveredScreen({
                                 aria-label={`Select ${style.label} map style`}
                                 aria-pressed={isSelected}
                                 onClick={() => setMapStyle(style.id)}
-                                className={`flex h-full items-center gap-1.5 overflow-hidden rounded-[14px] border px-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                className={`flex h-full flex-col items-start justify-between overflow-hidden rounded-[14px] border px-2.5 py-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                                   isSelected
                                     ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
                                     : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]'
@@ -2222,10 +2327,8 @@ export function AreaCoveredScreen({
                                     {style.id === 'satellite'
                                       ? 'Imagery'
                                       : style.id === 'terrain'
-                                        ? 'Elevation'
-                                        : style.id === 'street'
-                                          ? 'Roadmap'
-                                          : 'Standard'}
+                                        ? 'Relief'
+                                        : 'Signal'}
                                   </span>
                                 </div>
                               </button>

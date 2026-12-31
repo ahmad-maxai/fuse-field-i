@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { GpsPrecisionFilter } from '../services/gpsPrecisionEngine';
 import {
   buildSessionRouteGeoJson,
   computeRouteBounds,
@@ -129,6 +130,8 @@ export function useSessionRecording({
   const samplesRef = useRef<Record<string, GpsSample[]>>({});
   const activeWatchSessionsRef = useRef<Map<string, number>>(new Map());
   const webWatchHandleRef = useRef<LocationWatchHandle | null>(null);
+  const webPrecisionFilterRef = useRef<GpsPrecisionFilter | null>(null);
+  const webMotionCleanupRef = useRef<(() => void) | null>(null);
   const sessionsRef = useRef<readonly SessionRecord[]>(sessions);
   const onSessionDataUpdatedRef = useRef(onSessionDataUpdated);
   const mountedRef = useRef(true);
@@ -198,6 +201,15 @@ export function useSessionRecording({
           speedMps: raw.speedMps,
           headingDegrees: raw.headingDegrees,
           source: 'native-fg-service',
+          provider: raw.provider ?? null,
+          elapsedRealtimeNanos: raw.elapsedRealtimeNanos ?? null,
+          validationState: raw.validationState,
+          rejectionReason: raw.rejectionReason ?? null,
+          movementState: raw.movementState,
+          motionConfidence: raw.motionConfidence ?? null,
+          sensorSupport: raw.sensorSupport,
+          smoothedLatitude: raw.smoothedLatitude ?? null,
+          smoothedLongitude: raw.smoothedLongitude ?? null,
         });
         if (sample) normalized.push(sample);
       }
@@ -224,6 +236,10 @@ export function useSessionRecording({
 
   const stopWebWatchIfIdle = useCallback(async () => {
     if (activeWatchSessionsRef.current.size > 0) return;
+    if (webMotionCleanupRef.current) {
+      webMotionCleanupRef.current();
+      webMotionCleanupRef.current = null;
+    }
     const handle = webWatchHandleRef.current;
     webWatchHandleRef.current = null;
     if (handle) {
@@ -234,14 +250,70 @@ export function useSessionRecording({
   const ensureWebWatchRunning = useCallback(async () => {
     if (nativeAndroid || webWatchHandleRef.current) return;
 
+    if (!webPrecisionFilterRef.current) {
+      webPrecisionFilterRef.current = new GpsPrecisionFilter();
+    }
+
+    if (!webMotionCleanupRef.current && typeof window !== 'undefined' && 'DeviceMotionEvent' in window) {
+      const handleDeviceMotion = (event: DeviceMotionEvent) => {
+        const acc = event.acceleration;
+        if (!acc) return;
+        const ax = acc.x ?? 0;
+        const ay = acc.y ?? 0;
+        const az = acc.z ?? 0;
+        if (!Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(az)) return;
+        const linAccelNorm = Math.hypot(ax, ay, az);
+        const rot = event.rotationRate;
+        const gyroNorm =
+          rot &&
+          typeof rot.alpha === 'number' &&
+          typeof rot.beta === 'number' &&
+          typeof rot.gamma === 'number'
+            ? (Math.hypot(rot.alpha, rot.beta, rot.gamma) * Math.PI) / 180
+            : null;
+        const tsNs =
+          typeof performance !== 'undefined'
+            ? performance.now() * 1_000_000
+            : Date.now() * 1_000_000;
+        webPrecisionFilterRef.current?.pushImuSample({
+          timestampNs: tsNs,
+          linAccelNorm,
+          gyroNorm,
+        });
+      };
+      window.addEventListener('devicemotion', handleDeviceMotion);
+      webMotionCleanupRef.current = () => {
+        window.removeEventListener('devicemotion', handleDeviceMotion);
+      };
+    }
+
     const handle = await watchDevicePosition(
       (fix: DeviceLocationFix) => {
         if (!mountedRef.current) return;
         const targets = Array.from(activeWatchSessionsRef.current.entries());
         if (targets.length === 0) return;
 
+        const filter = webPrecisionFilterRef.current ?? new GpsPrecisionFilter();
+        webPrecisionFilterRef.current = filter;
+        const elapsedNs =
+          typeof performance !== 'undefined'
+            ? performance.now() * 1_000_000
+            : fix.timestamp * 1_000_000;
+
         const batch: GpsSample[] = [];
         for (const [sessionId, segmentIndex] of targets) {
+          const evalResult = filter.evaluate(sessionId, {
+            latitude: fix.latitude,
+            longitude: fix.longitude,
+            timestamp: fix.timestamp,
+            accuracyMeters: fix.accuracyMeters,
+            altitudeMeters: fix.altitudeMeters,
+            speedMps: fix.speedMps,
+            headingDegrees: fix.headingDegrees,
+            segmentIndex,
+            provider: 'fused',
+            elapsedRealtimeNanos: elapsedNs,
+          });
           const sample = createGpsSample({
             sessionId,
             segmentIndex,
@@ -253,6 +325,15 @@ export function useSessionRecording({
             speedMps: fix.speedMps,
             headingDegrees: fix.headingDegrees,
             source: 'capacitor-watch',
+            provider: 'fused',
+            elapsedRealtimeNanos: elapsedNs,
+            validationState: evalResult.validationState,
+            rejectionReason: evalResult.rejectionReason,
+            movementState: evalResult.movementState,
+            motionConfidence: evalResult.motionConfidence,
+            sensorSupport: evalResult.sensorSupport,
+            smoothedLatitude: evalResult.smoothedLatitude,
+            smoothedLongitude: evalResult.smoothedLongitude,
           });
           if (sample) batch.push(sample);
         }
@@ -418,6 +499,15 @@ export function useSessionRecording({
               speedMps: raw.speedMps,
               headingDegrees: raw.headingDegrees,
               source: 'native-fg-service',
+              provider: raw.provider ?? null,
+              elapsedRealtimeNanos: raw.elapsedRealtimeNanos ?? null,
+              validationState: raw.validationState,
+              rejectionReason: raw.rejectionReason ?? null,
+              movementState: raw.movementState,
+              motionConfidence: raw.motionConfidence ?? null,
+              sensorSupport: raw.sensorSupport,
+              smoothedLatitude: raw.smoothedLatitude ?? null,
+              smoothedLongitude: raw.smoothedLongitude ?? null,
             });
             if (!sample) return;
             void commitSamples([sample]);
@@ -503,6 +593,10 @@ export function useSessionRecording({
         void listener.remove();
       }
       nativeListenersRef.current = [];
+      if (webMotionCleanupRef.current) {
+        webMotionCleanupRef.current();
+        webMotionCleanupRef.current = null;
+      }
       const handle = webWatchHandleRef.current;
       webWatchHandleRef.current = null;
       if (handle) {
@@ -685,6 +779,7 @@ export function useSessionRecording({
         }
       } else {
         activeWatchSessionsRef.current.delete(sessionId);
+        webPrecisionFilterRef.current?.resetSession(sessionId);
         await stopWebWatchIfIdle();
       }
 
