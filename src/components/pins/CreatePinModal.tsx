@@ -162,7 +162,7 @@ export function CreatePinModal({
       aria-modal="true"
       aria-label="Add Waypoint or Field Observation"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/60 p-4"
     >
       <motion.form
         onSubmit={handleSubmit}

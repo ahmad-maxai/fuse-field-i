@@ -1,89 +1,53 @@
-import { useState } from 'react';
 import {
-  SettingsActionRow,
   SettingsExpandableRow,
   SettingsInfoRow,
   SettingsPrototypeNote,
   SettingsSection,
-  SettingsToggleRow,
 } from '../shared';
 
 export function SecuritySettingsScreen() {
-  const [confirmOnSignOut, setConfirmOnSignOut] = useState(true);
-  const [biometricPreference, setBiometricPreference] = useState(false);
-  const [sessionAccessLock, setSessionAccessLock] = useState(true);
-  const [credentialFeedback, setCredentialFeedback] = useState<string | null>(
-    null,
-  );
-  const [signOutFeedback, setSignOutFeedback] = useState<string | null>(null);
-
   return (
     <>
       <SettingsPrototypeNote>
-        UI-first prototype. Authentication, credential updates, biometric checks,
-        and account recovery are not connected to live security services.
+        No account or remote authentication service is connected in this build.
+        Field data is stored locally on this device and protected by operating
+        system permissions.
       </SettingsPrototypeNote>
 
-      <SettingsSection title="Authentication Status & Method">
+      <SettingsSection title="Authentication & Access">
         <SettingsInfoRow
-          label="Authentication status"
-          description="Current UI preview account session"
-          value="Preview active"
+          label="Account sign-in"
+          description="Remote identity provider is not configured"
+          value="Local only"
         />
         <SettingsInfoRow
-          label="Account authentication method"
-          description="Primary sign-in configuration is deferred to backend integration"
-          value="Unassigned"
+          label="Cloud credentials"
+          description="No passwords or session tokens are transmitted"
+          value="None"
         />
-        <SettingsToggleRow
-          label="Sign-in and sign-out security"
-          description="Confirm before ending the active account session (UI preference)"
-          checked={confirmOnSignOut}
-          onChange={setConfirmOnSignOut}
-        />
-        <SettingsActionRow
-          label="Sign-out preview check"
-          description="Preview sign-out prompt behaviour without signing out"
-          actionLabel="Preview"
-          feedback={signOutFeedback}
-          onAction={() =>
-            setSignOutFeedback(
-              'Prototype action only — account sign-out requires live authentication integration.',
-            )
-          }
+        <SettingsInfoRow
+          label="Biometric lock"
+          description="Not enabled without an account/vault backend"
+          value="Unavailable"
         />
       </SettingsSection>
 
-      <SettingsSection title="Credentials & Access Security">
-        <SettingsActionRow
-          label="Change password / authentication credentials"
-          description="Update sign-in credentials when account services are connected"
-          actionLabel="View"
-          feedback={credentialFeedback}
-          onAction={() =>
-            setCredentialFeedback(
-              'Credential management is inactive in this UI-first prototype.',
-            )
-          }
-        />
-        <SettingsToggleRow
-          label="Biometric authentication"
-          description="UI preference only; device biometric hardware verification is not active"
-          checked={biometricPreference}
-          onChange={setBiometricPreference}
-        />
-        <SettingsToggleRow
-          label="Session / device access security"
-          description="Require local access verification when returning to field controls (UI preference)"
-          checked={sessionAccessLock}
-          onChange={setSessionAccessLock}
+      <SettingsSection title="Device & Privacy Controls">
+        <SettingsInfoRow
+          label="Network identifier privacy"
+          description="Wi-Fi SSID, BSSID, MAC, IMEI, IMSI, and phone numbers are never stored"
+          value="Enforced"
         />
         <SettingsExpandableRow
-          label="Account recovery"
-          summary="Recovery status and guidance"
+          label="Permission & data protection model"
+          summary="How access to location, camera, and telemetry is guarded"
         >
-          Account recovery methods are not configured in this UI-first build.
-          Recovery flows will be enabled once the account backend is connected.
+          <p>
+            Access to GNSS location, background tracking, floating Quick Capture
+            overlay, camera capture, and radio signal metrics is controlled
+            directly by Android runtime permissions and browser security
+            prompts.
+          </p>
         </SettingsExpandableRow>
       </SettingsSection>
     </>

@@ -103,7 +103,6 @@ export function ExplodedInspectionOverlay({
   layerSublabels,
   layerHasData,
   inspectionResult,
-  inspectedScreenPoint,
   onExitExplodedMode,
   onPullOutLayer,
   onReturnToStack,
@@ -162,21 +161,7 @@ export function ExplodedInspectionOverlay({
       data-exploded-mode-overlay
       className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between text-[#E8EAED]"
     >
-      {/* 2D MapLibre Screen Crosshair Marker when inspecting inside pulled-out individual layer */}
-      {pulledLayerId !== null && inspectionResult && inspectedScreenPoint ? (
-        <div
-          aria-hidden="true"
-          style={{
-            transform: `translate3d(${inspectedScreenPoint.x.toFixed(1)}px, ${inspectedScreenPoint.y.toFixed(1)}px, 0)`,
-          }}
-          className="pointer-events-none fixed top-0 left-0 z-20 -translate-x-1/2 -translate-y-1/2"
-        >
-          <div className="relative flex h-9 w-9 items-center justify-center">
-            <span className="h-7 w-7 rounded-full border border-[#E8EAED] bg-[#202124]/65 shadow-[0_2px_10px_rgba(0,0,0,0.45)]" />
-            <span className="absolute h-2 w-2 rounded-full bg-[#E8EAED]" />
-          </div>
-        </div>
-      ) : null}
+      {/* 3D inspection pin is rendered directly inside Exploded3DViewport for both stack and expanded layers */}
 
       {/* Compact Top Navigation Header */}
       <header className="pointer-events-none flex w-full items-start justify-between gap-2 px-3 pt-[max(12px,calc(var(--safe-top)+12px))] pl-[max(12px,calc(var(--safe-left)+12px))] pr-[max(12px,calc(var(--safe-right)+12px))]">
@@ -190,13 +175,13 @@ export function ExplodedInspectionOverlay({
           <ArrowLeft className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
         </button>
 
-        <div className="pointer-events-auto flex min-h-[44px] min-w-0 items-center gap-2 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#303134] px-4 py-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.34)]">
+        <div className="pointer-events-auto flex min-h-[44px] min-w-0 max-w-full flex-1 items-center justify-center gap-2 overflow-hidden rounded-full border border-[rgba(255,255,255,0.12)] bg-[#303134] px-3.5 py-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.34)]">
           <div className="min-w-0 text-center">
-            <p className="truncate text-[13.5px] font-semibold leading-tight text-[#E8EAED]">
+            <p className="truncate text-[13px] font-semibold leading-tight text-[#E8EAED] min-[380px]:text-[13.5px]">
               {activeLayerDef
                 ? `0${activeLayerDef.order} · ${activeLayerDef.label}`
                 : selectedStackDef
-                  ? `Exploded Mode · 0${selectedStackDef.order} ${COMPACT_LAYER_SHORT_LABELS[selectedStackDef.id]}`
+                  ? `0${selectedStackDef.order} · ${COMPACT_LAYER_SHORT_LABELS[selectedStackDef.id]}`
                   : 'Exploded Mode'}
             </p>
             <p className="truncate text-[10px] leading-tight text-[#E8EAED]/70">
@@ -210,29 +195,30 @@ export function ExplodedInspectionOverlay({
           </div>
         </div>
 
-        {/* Reset Orientation CTA in 3D Stack Overview, OR Return to Stack CTA when pulled out */}
-        {pulledLayerId !== null ? (
-          <button
-            type="button"
-            data-testid="exploded-return-stack-btn"
-            aria-label="Return to full exploded stack"
-            onClick={onReturnToStack}
-            className="pointer-events-auto inline-flex h-[44px] min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-3.5 text-[12px] font-semibold whitespace-nowrap text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.34)] transition-colors hover:bg-[#5F6368] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
-          >
-            <Layers className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-            <span>Stack</span>
-          </button>
-        ) : (
+        {/* Right Header Actions: Reset 3D orientation + Stack toggle when expanded */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          {pulledLayerId !== null ? (
+            <button
+              type="button"
+              data-testid="exploded-return-stack-btn"
+              aria-label="Return to full exploded stack"
+              onClick={onReturnToStack}
+              className="inline-flex h-[44px] min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-3 text-[12px] font-semibold whitespace-nowrap text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.34)] transition-colors hover:bg-[#5F6368] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+            >
+              <Layers className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+              <span className="hidden min-[380px]:inline">Stack</span>
+            </button>
+          ) : null}
           <button
             type="button"
             data-testid="exploded-reset-orientation-btn"
             aria-label="Reset 3D orientation"
             onClick={onResetOrientation}
-            className="circle-control pointer-events-auto flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border border-[rgba(255,255,255,0.12)] bg-[#303134] text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.34)] transition-colors hover:bg-[#3C4043] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
+            className="circle-control flex h-[44px] w-[44px] min-h-[44px] min-w-[44px] shrink-0 items-center justify-center border border-[rgba(255,255,255,0.12)] bg-[#303134] text-[#E8EAED] shadow-[0_4px_14px_rgba(0,0,0,0.34)] transition-colors hover:bg-[#3C4043] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8EAED]"
           >
             <RotateCcw className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
-        )}
+        </div>
       </header>
 
       {/* Bottom Dock Area: Geographic Inspection Sheet + Compact Layer Stack Controls */}
@@ -626,7 +612,7 @@ export function ExplodedInspectionOverlay({
                   })}
                 </div>
                 <p className="mt-1.5 px-1 text-[10.5px] text-[#E8EAED]/65">
-                  Long-press map anywhere to inspect location &amp; copy WGS84 coordinates
+                  Drag to rotate · Pinch to zoom · Hold terrain to inspect WGS84
                 </p>
               </div>
             </motion.section>

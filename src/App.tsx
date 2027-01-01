@@ -25,6 +25,7 @@ import type { FieldPinRecord } from './services/fieldPins';
 import type { AttributionEntry } from './services/mapProvider';
 import {
   formatConnectivityStateLabel,
+  formatNetworkOperatorLabel,
   formatNetworkSignalSummary,
   formatNetworkTypeLabel,
 } from './services/networkMonitoring';
@@ -203,12 +204,15 @@ export default function App() {
     onSessionDataUpdated: updateSessionRecordingMeta,
   });
 
-  const sampleCountBySession: Record<string, number> = {};
-  const distanceBySession: Record<string, number> = {};
-  for (const [id, summary] of Object.entries(telemetryBySession)) {
-    sampleCountBySession[id] = summary.sampleCount;
-    distanceBySession[id] = summary.distanceMeters;
-  }
+  const { sampleCountBySession, distanceBySession } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const distances: Record<string, number> = {};
+    for (const [id, summary] of Object.entries(telemetryBySession)) {
+      counts[id] = summary.sampleCount;
+      distances[id] = summary.distanceMeters;
+    }
+    return { sampleCountBySession: counts, distanceBySession: distances };
+  }, [telemetryBySession]);
 
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
@@ -678,7 +682,41 @@ export default function App() {
   const selectedSession = selectedSessionId
     ? (sessions.find((item) => item.id === selectedSessionId) ?? null)
     : null;
-  const activeSessions = sessions.filter((item) => item.status === 'active');
+  const activeSessions = useMemo(
+    () => sessions.filter((item) => item.status === 'active'),
+    [sessions],
+  );
+  const storageSyncSummary = useMemo(() => {
+    let unsyncedSessionCount = 0;
+    let unsyncedPinCount = 0;
+    let unsyncedNetworkCount = 0;
+    let failedCount = 0;
+    let syncedCount = 0;
+
+    for (const s of sessions) {
+      if (s.syncStatus === 'synced') syncedCount += 1;
+      else unsyncedSessionCount += 1;
+      if (s.syncStatus === 'sync-failed') failedCount += 1;
+    }
+    for (const p of pins) {
+      if (p.syncStatus === 'synced') syncedCount += 1;
+      else unsyncedPinCount += 1;
+      if (p.syncStatus === 'sync-failed') failedCount += 1;
+    }
+    for (const m of networkMeasurements) {
+      if (m.syncStatus === 'synced') syncedCount += 1;
+      else unsyncedNetworkCount += 1;
+    }
+    return {
+      unsyncedSessionCount,
+      unsyncedPinCount,
+      unsyncedNetworkCount,
+      unsyncedCount:
+        unsyncedSessionCount + unsyncedPinCount + unsyncedNetworkCount,
+      failedCount,
+      syncedCount,
+    };
+  }, [sessions, pins, networkMeasurements]);
   const selectedPin = selectedPinId
     ? (pins.find((item) => item.id === selectedPinId) ?? null)
     : null;
@@ -791,7 +829,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed top-[calc(var(--safe-top)+14px)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-floating-overlay)] px-4 py-2 text-[12.5px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)] backdrop-blur-sm"
+            className="fixed top-[calc(var(--safe-top)+14px)] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--clipmax-border-strong)] bg-[var(--clipmax-bg-floating-overlay)] px-4 py-2 text-[12.5px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-panel)]"
           >
             <span className="whitespace-nowrap">Tap the map to place your pin</span>
             <button
@@ -905,16 +943,16 @@ export default function App() {
                       {formatConnectivityStateLabel(selectedNetworkMeasurement)}
                     </span>
                   </p>
-                  {selectedNetworkMeasurement.operatorName ? (
-                    <p className="truncate">
-                      <span className="text-[var(--clipmax-fg-muted)]">
-                        Operator:{' '}
-                      </span>
-                      <span className="font-medium">
-                        {selectedNetworkMeasurement.operatorName}
-                      </span>
-                    </p>
-                  ) : null}
+                  <p className="truncate">
+                    <span className="text-[var(--clipmax-fg-muted)]">
+                      Operator:{' '}
+                    </span>
+                    <span className="font-medium">
+                      {formatNetworkOperatorLabel(
+                        selectedNetworkMeasurement.operatorName,
+                      )}
+                    </span>
+                  </p>
                   {selectedNetworkMeasurement.rsrq !== null ? (
                     <p>
                       <span className="text-[var(--clipmax-fg-muted)]">
@@ -1224,6 +1262,51 @@ export default function App() {
                 onUpdatePreferences: updateNetworkPreferences,
                 onRequestPermissions: requestNetworkPermissions,
                 onRefreshSnapshot: refreshNetworkSnapshot,
+              }}
+              gpsSettings={{
+                backgroundSupported,
+                backgroundPermission,
+                locationStatus,
+                deviceLocation,
+                recordingSessionCount,
+                totalGpsSampleCount,
+                onRetryLocation: async () => {
+                  await locateDeviceNow();
+                },
+                onOpenAppSettings: openDeviceAppSettings,
+              }}
+              sessionSettings={{
+                totalSessions: sessions.length,
+                activeCount: activeSessionCount,
+                pausedCount: pausedSessionCount,
+                draftCount: draftSessionCount,
+                interruptedCount: interruptedSessionCount,
+                totalGpsSampleCount,
+                totalNetworkCount,
+                overlaySupported: nativeOverlaySupported,
+                overlayPermissionGranted,
+                onRequestOverlayPermission: async () => {
+                  await requestOverlayPermission();
+                },
+                onOpenAppSettings: openDeviceAppSettings,
+              }}
+              storageSettings={{
+                sessionCount: sessions.length,
+                gpsSampleCount: totalGpsSampleCount,
+                pinCount: pins.length,
+                networkMeasurementCount: totalNetworkCount,
+                unsyncedCount: storageSyncSummary.unsyncedCount,
+                syncedCount: storageSyncSummary.syncedCount,
+              }}
+              syncSettings={{
+                unsyncedSessionCount: storageSyncSummary.unsyncedSessionCount,
+                unsyncedPinCount: storageSyncSummary.unsyncedPinCount,
+                unsyncedNetworkCount: storageSyncSummary.unsyncedNetworkCount,
+                failedCount: storageSyncSummary.failedCount,
+                syncedCount: storageSyncSummary.syncedCount,
+              }}
+              devicesSettings={{
+                nativeSupported: backgroundSupported || networkNativeSupported,
               }}
             />
           ) : null}

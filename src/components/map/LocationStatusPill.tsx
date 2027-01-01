@@ -54,7 +54,7 @@ export function LocationStatusPill({
       role="status"
       aria-live="polite"
       data-testid="location-status-notice"
-      className="squircle-card pointer-events-auto fixed inset-x-3 top-[122px] z-20 mx-auto max-w-[360px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] px-3 py-2.5 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-floating)] backdrop-blur-sm min-[412px]:top-[78px]"
+      className="squircle-card pointer-events-auto fixed inset-x-3 top-[122px] z-20 mx-auto max-w-[360px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-overlay)] px-3 py-2.5 text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-floating)] min-[412px]:top-[78px]"
     >
       <div className="flex items-start gap-2.5">
         <span

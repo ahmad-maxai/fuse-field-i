@@ -61,6 +61,7 @@ export const ABOUT_APP_METADATA: AboutAppMetadata = {
     'Motion',
     'Lucide React',
     'MapLibre GL JS',
+    'Three.js',
     'Capacitor Android',
   ],
 } as const;

@@ -1,67 +1,158 @@
 import { useState } from 'react';
+import type {
+  DeviceLocationFix,
+  LocationServiceStatus,
+} from '../../../services/locationService';
+import type { NativePermissionValue } from '../../../services/nativeRecordingBridge';
 import {
+  SettingsActionRow,
   SettingsExpandableRow,
   SettingsInfoRow,
   SettingsPrototypeNote,
   SettingsSection,
-  SettingsToggleRow,
 } from '../shared';
 
-export function GpsSettingsScreen() {
-  const [automaticRecording, setAutomaticRecording] = useState(true);
-  const [preferHighPrecision, setPreferHighPrecision] = useState(true);
-  const [backgroundOperation, setBackgroundOperation] = useState(true);
+export interface GpsSettingsScreenProps {
+  backgroundSupported: boolean;
+  backgroundPermission: NativePermissionValue;
+  locationStatus: LocationServiceStatus;
+  deviceLocation: DeviceLocationFix | null;
+  recordingSessionCount: number;
+  totalGpsSampleCount: number;
+  onRetryLocation: () => Promise<void>;
+  onOpenAppSettings: () => Promise<void>;
+}
+
+function formatLocationStatus(status: LocationServiceStatus): string {
+  switch (status) {
+    case 'ready':
+      return 'Fix acquired';
+    case 'acquiring':
+      return 'Locating…';
+    case 'checking-permission':
+      return 'Checking access';
+    case 'permission-denied':
+    case 'permission-permanently-denied':
+      return 'Permission denied';
+    case 'services-disabled':
+      return 'GPS disabled';
+    case 'error':
+      return 'Unavailable';
+    default:
+      return 'Idle';
+  }
+}
+
+function formatBackgroundPermission(
+  supported: boolean,
+  permission: NativePermissionValue,
+): string {
+  if (!supported) return 'Web preview';
+  switch (permission) {
+    case 'granted':
+      return 'Granted';
+    case 'not-required':
+      return 'Not required';
+    case 'denied':
+      return 'Denied';
+  }
+}
+
+export function GpsSettingsScreen({
+  backgroundSupported,
+  backgroundPermission,
+  locationStatus,
+  deviceLocation,
+  recordingSessionCount,
+  totalGpsSampleCount,
+  onRetryLocation,
+  onOpenAppSettings,
+}: GpsSettingsScreenProps) {
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const accuracyLabel =
+    deviceLocation?.accuracyMeters != null &&
+    Number.isFinite(deviceLocation.accuracyMeters)
+      ? `±${Math.round(deviceLocation.accuracyMeters)} m`
+      : 'Unavailable';
 
   return (
     <>
-      <SettingsPrototypeNote>
-        UI-first prototype. GPS capture, accuracy preferences, and background
-        location services are not connected to device GNSS hardware.
-      </SettingsPrototypeNote>
+      {!backgroundSupported ? (
+        <SettingsPrototypeNote>
+          Browser preview uses standard geolocation APIs. Continuous locked-screen
+          foreground tracking and sensor-fused GNSS capture run on the native
+          Android app.
+        </SettingsPrototypeNote>
+      ) : null}
 
-      <SettingsSection title="GPS Recording">
-        <SettingsToggleRow
-          label="Automatic GPS recording"
-          description="Enabled by default when a field session is active (UI prototype preference)"
-          checked={automaticRecording}
-          onChange={setAutomaticRecording}
+      <SettingsSection title="Live GPS Status">
+        <SettingsInfoRow
+          label="Location fix status"
+          description="Current foreground GNSS / browser geolocation state"
+          value={formatLocationStatus(locationStatus)}
         />
         <SettingsInfoRow
-          label="GPS recording status"
-          description="No live location sensor active in this UI build"
-          value="Preview idle"
-        />
-        <SettingsToggleRow
-          label="Location accuracy preferences"
-          description="Prefer highest available device location precision during sessions (UI preference)"
-          checked={preferHighPrecision}
-          onChange={setPreferHighPrecision}
+          label="Current accuracy"
+          description="Estimated horizontal accuracy of the latest fix"
+          value={accuracyLabel}
+          monoValue
         />
         <SettingsInfoRow
-          label="Location update behaviour"
-          description="Updates follow automatic session capture; fixed interval presets are not configured here"
-          value="Automatic"
+          label="Active recording sessions"
+          description="GPS tracking runs automatically for every active session"
+          value={String(recordingSessionCount)}
+          monoValue
+        />
+        <SettingsInfoRow
+          label="Stored GPS samples"
+          description="Filtered route points retained locally on this device"
+          value={String(totalGpsSampleCount)}
+          monoValue
+        />
+        <SettingsActionRow
+          label="Refresh GPS fix"
+          description="Request an updated device location fix right now"
+          actionLabel="Retry GPS"
+          feedback={feedback}
+          onAction={() => {
+            setFeedback('Requesting GPS fix…');
+            void onRetryLocation().then(() => {
+              setFeedback('Location check completed');
+            });
+          }}
         />
       </SettingsSection>
 
-      <SettingsSection title="Permissions & Advanced Controls">
+      <SettingsSection title="Permissions & Precision Engine">
         <SettingsInfoRow
-          label="Location permission status"
-          description="System permission state will be queried during native Android integration"
-          value="Not requested"
+          label="Background location permission"
+          description="Required on Android for uninterrupted recording while locked"
+          value={formatBackgroundPermission(
+            backgroundSupported,
+            backgroundPermission,
+          )}
         />
-        <SettingsToggleRow
-          label="Background location operation"
-          description="UI preference for continuing location capture when the app is backgrounded; native service inactive"
-          checked={backgroundOperation}
-          onChange={setBackgroundOperation}
-        />
+        {backgroundSupported ? (
+          <SettingsActionRow
+            label="Android location settings"
+            description="Manage foreground and background location access in system settings"
+            actionLabel="Open"
+            onAction={() => {
+              void onOpenAppSettings();
+            }}
+          />
+        ) : null}
         <SettingsExpandableRow
-          label="Advanced GPS controls"
-          summary="Diagnostic and hardware calibration options"
+          label="Precision filtering & sensor fusion"
+          summary="How stationary drift and false jumps are reduced"
         >
-          Advanced GPS controls are reserved for native Android location
-          integration and are read-only in this UI-first stage.
+          <p>
+            FIELD-I applies accuracy gating, speed/jump validation, and
+            timestamp-aligned accelerometer and gyroscope motion checks so
+            stationary drift and GPS spikes do not corrupt recorded routes while
+            preserving legitimate vehicle and walking movement.
+          </p>
         </SettingsExpandableRow>
       </SettingsSection>
     </>

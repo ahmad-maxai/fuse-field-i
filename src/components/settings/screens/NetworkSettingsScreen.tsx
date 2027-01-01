@@ -3,6 +3,7 @@ import type { NetworkMonitorState } from '../../../hooks/useNetworkMonitoring';
 import type { NativeNetworkPermissions } from '../../../services/nativeRecordingBridge';
 import {
   formatConnectivityStateLabel,
+  formatNetworkOperatorLabel,
   formatNetworkSignalSummary,
   formatNetworkTypeLabel,
   type NetworkMeasurementRecord,
@@ -128,6 +129,11 @@ export function NetworkSettingsScreen({
           value={
             latestSnapshot ? formatNetworkTypeLabel(latestSnapshot) : 'Unavailable'
           }
+        />
+        <SettingsInfoRow
+          label="Network operator"
+          description="Displays Unverified when Android cannot verify the carrier"
+          value={formatNetworkOperatorLabel(latestSnapshot?.operatorName)}
         />
         <SettingsInfoRow
           label="Signal strength"

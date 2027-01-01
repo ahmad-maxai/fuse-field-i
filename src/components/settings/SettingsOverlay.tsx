@@ -18,8 +18,13 @@ import {
   SessionSettingsScreen,
   StorageSettingsScreen,
   SyncSettingsScreen,
+  type DevicesSettingsScreenProps,
+  type GpsSettingsScreenProps,
   type MapSettingsScreenProps,
   type NetworkSettingsScreenProps,
+  type SessionSettingsScreenProps,
+  type StorageSettingsScreenProps,
+  type SyncSettingsScreenProps,
 } from './screens';
 import { SettingsDetailShell } from './shared';
 import { SettingsFooter } from './SettingsFooter';
@@ -31,6 +36,11 @@ export interface SettingsOverlayProps {
   onClose: () => void;
   mapSettings: MapSettingsScreenProps;
   networkSettings: NetworkSettingsScreenProps;
+  gpsSettings: GpsSettingsScreenProps;
+  sessionSettings: SessionSettingsScreenProps;
+  storageSettings: StorageSettingsScreenProps;
+  syncSettings: SyncSettingsScreenProps;
+  devicesSettings: DevicesSettingsScreenProps;
 }
 
 const ALL_SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
@@ -44,26 +54,33 @@ function getDefaultSettingsOrigin(): OverlayOriginRect {
 
 function renderCategoryScreen(
   categoryId: SettingsCategoryId,
-  mapSettings: MapSettingsScreenProps,
-  networkSettings: NetworkSettingsScreenProps,
+  props: {
+    mapSettings: MapSettingsScreenProps;
+    networkSettings: NetworkSettingsScreenProps;
+    gpsSettings: GpsSettingsScreenProps;
+    sessionSettings: SessionSettingsScreenProps;
+    storageSettings: StorageSettingsScreenProps;
+    syncSettings: SyncSettingsScreenProps;
+    devicesSettings: DevicesSettingsScreenProps;
+  },
 ) {
   switch (categoryId) {
     case 'security-authentication':
       return <SecuritySettingsScreen />;
     case 'session-management':
-      return <SessionSettingsScreen />;
+      return <SessionSettingsScreen {...props.sessionSettings} />;
     case 'gps-location':
-      return <GpsSettingsScreen />;
+      return <GpsSettingsScreen {...props.gpsSettings} />;
     case 'network-monitoring':
-      return <NetworkSettingsScreen {...networkSettings} />;
+      return <NetworkSettingsScreen {...props.networkSettings} />;
     case 'synchronization':
-      return <SyncSettingsScreen />;
+      return <SyncSettingsScreen {...props.syncSettings} />;
     case 'data-storage':
-      return <StorageSettingsScreen />;
+      return <StorageSettingsScreen {...props.storageSettings} />;
     case 'map-visualization':
-      return <MapSettingsScreen {...mapSettings} />;
+      return <MapSettingsScreen {...props.mapSettings} />;
     case 'connected-devices':
-      return <DevicesSettingsScreen />;
+      return <DevicesSettingsScreen {...props.devicesSettings} />;
     case 'about':
       return <AboutSettingsScreen />;
   }
@@ -74,6 +91,11 @@ export function SettingsOverlay({
   onClose,
   mapSettings,
   networkSettings,
+  gpsSettings,
+  sessionSettings,
+  storageSettings,
+  syncSettings,
+  devicesSettings,
 }: SettingsOverlayProps) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const [activeCategoryId, setActiveCategoryId] =
@@ -222,11 +244,15 @@ export function SettingsOverlay({
                     category={activeCategory}
                     onBack={() => setActiveCategoryId(null)}
                   >
-                    {renderCategoryScreen(
-                      activeCategory.id,
+                    {renderCategoryScreen(activeCategory.id, {
                       mapSettings,
                       networkSettings,
-                    )}
+                      gpsSettings,
+                      sessionSettings,
+                      storageSettings,
+                      syncSettings,
+                      devicesSettings,
+                    })}
                   </SettingsDetailShell>
                 </motion.div>
               ) : (

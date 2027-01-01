@@ -1,85 +1,136 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  SettingsActionRow,
   SettingsExpandableRow,
   SettingsInfoRow,
-  SettingsPrototypeNote,
   SettingsSection,
 } from '../shared';
 
-export function StorageSettingsScreen() {
-  const [cleanupFeedback, setCleanupFeedback] = useState<string | null>(null);
+export interface StorageSettingsScreenProps {
+  sessionCount: number;
+  gpsSampleCount: number;
+  pinCount: number;
+  networkMeasurementCount: number;
+  unsyncedCount: number;
+  syncedCount: number;
+}
+
+function formatBytes(bytes: number | null): string {
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) {
+    return 'Unavailable';
+  }
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+export function StorageSettingsScreen({
+  sessionCount,
+  gpsSampleCount,
+  pinCount,
+  networkMeasurementCount,
+  unsyncedCount,
+  syncedCount,
+}: StorageSettingsScreenProps) {
+  const [usageBytes, setUsageBytes] = useState<number | null>(null);
+  const [quotaBytes, setQuotaBytes] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+      return;
+    }
+    navigator.storage
+      .estimate()
+      .then((estimate) => {
+        if (cancelled) return;
+        setUsageBytes(
+          typeof estimate.usage === 'number' ? estimate.usage : null,
+        );
+        setQuotaBytes(
+          typeof estimate.quota === 'number' ? estimate.quota : null,
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUsageBytes(null);
+          setQuotaBytes(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <>
-      <SettingsPrototypeNote>
-        UI-first prototype. Local database storage and real record deletion are
-        inactive; values reflect preview fixtures only.
-      </SettingsPrototypeNote>
-
-      <SettingsSection title="Storage Overview">
+      <SettingsSection title="Device Storage Overview">
         <SettingsInfoRow
-          label="Local storage usage"
-          description="No persistent field database attached in UI preview"
-          value="Preview only"
+          label="Estimated app storage used"
+          description="Measured from local IndexedDB and browser storage"
+          value={formatBytes(usageBytes)}
+          monoValue
         />
         <SettingsInfoRow
-          label="Storage availability"
-          description="Device capacity will be read during native integration"
-          value="Pending integration"
+          label="Estimated storage quota"
+          description="Available space reported by the WebView / browser engine"
+          value={formatBytes(quotaBytes)}
+          monoValue
         />
       </SettingsSection>
 
       <SettingsSection title="Stored Field Records">
         <SettingsInfoRow
-          label="Stored field observations"
-          description="Observation entries associated with field sessions"
-          value="Sample fixtures"
-        />
-        <SettingsInfoRow
-          label="Waypoints and routes"
-          description="Geospatial route geometry reserved for map layers"
-          value="Layer-aligned"
-        />
-        <SettingsInfoRow
-          label="Session records"
-          description="Total session records currently shown in preview"
-          value="2 entries"
+          label="Sessions"
+          description="Total local session records"
+          value={String(sessionCount)}
           monoValue
         />
         <SettingsInfoRow
-          label="Synchronized data"
-          description="Records verified as synchronized in preview"
-          value="1 entry"
+          label="GPS route points"
+          description="Recorded location telemetry samples"
+          value={String(gpsSampleCount)}
           monoValue
         />
         <SettingsInfoRow
-          label="Unsynchronized data"
-          description="Protected from automatic retention cleanup"
-          value="1 entry"
+          label="Pins & observations"
+          description="Waypoints, observations, and P.U. quick captures"
+          value={String(pinCount)}
+          monoValue
+        />
+        <SettingsInfoRow
+          label="Network measurements"
+          description="Cellular and Wi-Fi telemetry records"
+          value={String(networkMeasurementCount)}
+          monoValue
+        />
+        <SettingsInfoRow
+          label="Unsynchronized records"
+          description="Protected from automatic deletion"
+          value={String(unsyncedCount)}
+          monoValue
+        />
+        <SettingsInfoRow
+          label="Synchronized records"
+          description="Confirmed as synced by a remote backend"
+          value={String(syncedCount)}
           monoValue
         />
       </SettingsSection>
 
-      <SettingsSection title="Data Retention & Cleanup">
+      <SettingsSection title="Retention Safeguard">
         <SettingsExpandableRow
           label="Data retention policy"
-          summary="Protected retention rule for unsynchronized data"
+          summary="Local records remain safe until explicitly synced"
         >
-          Automatic retention cleanup must never delete unsynchronized records.
-          Retention deletion applies strictly to eligible synchronized records.
+          <p>
+            FIELD-I stores all sessions, routes, pins, photos, and network
+            samples locally in IndexedDB. Retention safeguards block automatic
+            or accidental deletion of any unsynchronized record.
+          </p>
         </SettingsExpandableRow>
-        <SettingsActionRow
-          label="Eligible synchronized-record deletion"
-          description="Inspect synchronized records eligible for manual or policy cleanup"
-          actionLabel="Review"
-          feedback={cleanupFeedback}
-          onAction={() =>
-            setCleanupFeedback(
-              '1 synchronized sample record shown in preview. No actual deletion is performed in this UI-first build; unsynchronized records remain protected.',
-            )
-          }
-        />
       </SettingsSection>
     </>
   );

@@ -13,6 +13,7 @@ import type {
   HouseClusterRecord,
   UngroupedPuObservationRecord,
 } from './houseClusters';
+import { formatNetworkOperatorLabel } from './networkMonitoring';
 
 export interface InspectedLatLng {
   latitude: number;
@@ -300,7 +301,7 @@ function matchClosestNetworkFeature(
     distanceFromPressMeters: best.distance,
     primaryMetricLabel: 'Individual Observation',
     primaryMetricValue: p.signalLabel || p.signalTier,
-    secondaryDetail: `${p.operatorName ? `Operator: ${p.operatorName} · Tier: ${p.signalTier}` : `Tier: ${p.signalTier}`}${avgText}`,
+    secondaryDetail: `Operator: ${formatNetworkOperatorLabel(p.operatorName)} · Tier: ${p.signalTier}${avgText}`,
   };
 }
 

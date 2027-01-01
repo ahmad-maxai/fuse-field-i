@@ -358,7 +358,7 @@ export function NewSessionModal({
       aria-modal="true"
       aria-label="Start New Session"
       onClick={onClose}
-      className="fixed inset-0 z-40 flex flex-col items-center justify-start bg-black/55 pt-[clamp(20px,10dvh,88px)] pb-[calc(var(--safe-bottom)+20px)] pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)] backdrop-blur-[2px]"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-start bg-black/60 pt-[clamp(20px,10dvh,88px)] pb-[calc(var(--safe-bottom)+20px)] pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)]"
     >
       <div className="flex w-full max-w-[368px] flex-col items-center gap-4">
         <motion.form

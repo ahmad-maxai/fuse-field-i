@@ -1476,7 +1476,7 @@ export function AreaCoveredScreen({
       ? 'terrain'
       : mapStyle;
     const styleTheme: UiTheme = explodedMode ? 'light' : activeTheme;
-    const effectiveView = explodedMode && pulledLayerId === null ? '2d' : viewMode;
+    const effectiveView = explodedMode ? '2d' : viewMode;
     const sig = `${effectiveStyleId}:${styleTheme}:${effectiveView}:${effectiveBaseMapVisible}:${retryNonce}`;
     if (styleSigRef.current === sig) return;
 
@@ -1512,7 +1512,7 @@ export function AreaCoveredScreen({
         if (cancelled || !mapInstanceRef.current || reqId !== activeStyleRequestRef.current) {
           return;
         }
-        if (explodedModeRef.current && pulledLayerIdRef.current === null) {
+        if (explodedModeRef.current) {
           const b = explodedBoundsRef.current;
           map.fitBounds(
             [
@@ -1554,7 +1554,6 @@ export function AreaCoveredScreen({
     mapStyle,
     activeTheme,
     explodedMode,
-    pulledLayerId,
     viewMode,
     effectiveBaseMapVisible,
     mapReady,
@@ -1588,7 +1587,7 @@ export function AreaCoveredScreen({
     const map = mapInstanceRef.current;
     if (!map || !mapReady) return;
 
-    if (explodedMode && pulledLayerId === null) {
+    if (explodedMode) {
       map.fitBounds(
         [
           [explodedBounds.west, explodedBounds.south],
@@ -1618,23 +1617,6 @@ export function AreaCoveredScreen({
       };
     }
 
-    if (explodedMode && pulledLayerId !== null) {
-      map.fitBounds(
-        [
-          [explodedBounds.west, explodedBounds.south],
-          [explodedBounds.east, explodedBounds.north],
-        ],
-        {
-          padding: { top: 88, right: 28, bottom: 200, left: 28 },
-          pitch: viewMode === '3d' ? 50 : 0,
-          bearing: 0,
-          maxZoom: 17,
-          duration: 280,
-        },
-      );
-      return;
-    }
-
     if (!explodedMode) {
       const targetPitch = viewMode === '3d' ? 50 : 0;
       const saved = savedAreaCameraRef.current;
@@ -1653,7 +1635,6 @@ export function AreaCoveredScreen({
   }, [
     viewMode,
     explodedMode,
-    pulledLayerId,
     mapReady,
     explodedBounds,
     syncAllMapLayers,
@@ -1759,8 +1740,8 @@ export function AreaCoveredScreen({
       return;
     }
 
-    // In 3D stack overview (pulledLayerId === null), Exploded3DViewport handles 3D raycast long-press directly
-    if (!explodedMode || pulledLayerId === null || !event.isPrimary) return;
+    // In Exploded Mode (both stack and expanded layer), Exploded3DViewport handles 3D raycast long-press directly
+    if (explodedMode || !event.isPrimary) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
     const clientX = event.clientX;
@@ -1965,15 +1946,7 @@ export function AreaCoveredScreen({
           />
         </div>
 
-        {/* Subtle dark technical veil when inspecting pulled-out overlay layers on bright basemaps */}
-        {explodedMode &&
-        pulledLayerId !== null &&
-        pulledLayerId !== 'base-map' ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] bg-[#202124]/45"
-          />
-        ) : null}
+
 
         {/* Offline / Fallback Base Imagery (hidden honestly if styleErrorMessage reports a style-specific failure unless retrying) */}
         {liveMapState !== 'ready' &&
@@ -2017,12 +1990,13 @@ export function AreaCoveredScreen({
           </div>
         ) : null}
 
-        {/* True Interactive 3D Five-Layer Exploded Stack */}
-        {explodedMode && pulledLayerId === null ? (
+        {/* True Interactive 3D Five-Layer Exploded Stack & Expanded Layer (stays mounted to preserve 3D & real data) */}
+        {explodedMode ? (
           <Exploded3DViewport
             bounds={explodedBounds}
             layerVisibility={explodedLayerVisibility}
             selectedLayerId={focusedLayerId}
+            expandedLayerId={pulledLayerId}
             routesGeoJson={analytics.filteredRoutesGeoJson}
             networkGeoJson={analytics.filteredNetworkGeoJson}
             houseClustersGeoJson={interactiveClustersGeoJson}
@@ -2424,19 +2398,19 @@ export function AreaCoveredScreen({
                                 aria-label={`Select ${style.label} map style`}
                                 aria-pressed={isSelected}
                                 onClick={() => setMapStyle(style.id)}
-                                className={`flex h-full flex-col items-start justify-between overflow-hidden rounded-[14px] border px-2.5 py-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                className={`flex h-full min-w-0 flex-col items-start justify-between overflow-hidden rounded-[14px] border px-2 py-2.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                                   isSelected
                                     ? 'border-[var(--clipmax-cta-inverted-border)] bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
                                     : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)] hover:bg-[var(--clipmax-surface-secondary)]'
                                 }`}
                               >
                                 <MapStyleMiniSwatch styleId={style.id} />
-                                <div className="flex min-w-0 flex-col text-left">
-                                  <span className="whitespace-nowrap text-[11.5px] font-semibold leading-tight">
+                                <div className="flex w-full min-w-0 flex-col text-left">
+                                  <span className="w-full truncate text-[11px] font-semibold leading-tight min-[380px]:text-[11.5px]">
                                     {style.label}
                                   </span>
                                   <span
-                                    className={`whitespace-nowrap text-[9.5px] leading-tight ${
+                                    className={`w-full truncate text-[9.5px] leading-tight ${
                                       isSelected
                                         ? 'opacity-75'
                                         : 'text-[var(--clipmax-fg-muted)]'
@@ -2458,16 +2432,16 @@ export function AreaCoveredScreen({
                       {activeToolbar === 'view' ? (
                         <div
                           data-tray-content="view"
-                          className="flex h-full w-full flex-col justify-between py-1"
+                          className="flex h-full w-full min-w-0 flex-col justify-between gap-2"
                         >
-                          <div className="flex h-[58px] items-center justify-between gap-2 rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-2.5">
-                            <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 overflow-hidden rounded-[14px] border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating)] px-2.5 py-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
                               <Box
-                                className="h-4 w-4 text-[var(--clipmax-fg-muted)]"
+                                className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)]"
                                 strokeWidth={1.9}
                                 aria-hidden="true"
                               />
-                              <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--clipmax-fg-primary)]">
+                              <span className="truncate text-[11.5px] font-semibold leading-none text-[var(--clipmax-fg-primary)]">
                                 Perspective
                               </span>
                             </div>
@@ -2475,14 +2449,14 @@ export function AreaCoveredScreen({
                             <div
                               role="group"
                               aria-label="Perspective view mode"
-                              className="inline-flex h-[36px] shrink-0 items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] p-0.5"
+                              className="grid h-[34px] w-full min-w-0 grid-cols-2 items-center rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] p-0.5"
                             >
                               <button
                                 type="button"
                                 data-testid="area-covered-view-2d"
                                 aria-pressed={viewMode === '2d'}
                                 onClick={() => setViewMode('2d')}
-                                className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                className={`h-[28px] min-w-0 truncate rounded-full px-2 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                                   viewMode === '2d'
                                     ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
                                     : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'
@@ -2495,7 +2469,7 @@ export function AreaCoveredScreen({
                                 data-testid="area-covered-view-3d"
                                 aria-pressed={viewMode === '3d'}
                                 onClick={() => setViewMode('3d')}
-                                className={`h-[30px] whitespace-nowrap rounded-full px-2.5 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
+                                className={`h-[28px] min-w-0 truncate rounded-full px-2 text-[11.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] ${
                                   viewMode === '3d'
                                     ? 'bg-[var(--clipmax-cta-inverted-bg)] text-[var(--clipmax-cta-inverted-fg)]'
                                     : 'text-[var(--clipmax-fg-muted)] hover:text-[var(--clipmax-fg-primary)]'

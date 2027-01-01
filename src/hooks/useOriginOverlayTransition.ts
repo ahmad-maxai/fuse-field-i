@@ -32,11 +32,22 @@ export function useOriginOverlayTransition(
     const node = slotRef.current;
     if (!node) return;
     const rect = node.getBoundingClientRect();
-    setTargetRect({
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
+    setTargetRect((prev) => {
+      if (
+        prev &&
+        Math.abs(prev.top - rect.top) < 0.5 &&
+        Math.abs(prev.left - rect.left) < 0.5 &&
+        Math.abs(prev.width - rect.width) < 0.5 &&
+        Math.abs(prev.height - rect.height) < 0.5
+      ) {
+        return prev;
+      }
+      return {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      };
     });
   }, [slotRef]);
 

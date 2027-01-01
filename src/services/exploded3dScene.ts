@@ -306,6 +306,58 @@ export function computeDefaultOrbitCameraConfig(
 }
 
 /**
+ * Computes a responsive 3D terrain camera framing a single expanded layer slab
+ * with full elevation relief, perspective tilt, and orbit/zoom/pan room.
+ */
+export function computeExpandedLayerCameraConfig(
+  viewportWidth: number,
+  viewportHeight: number,
+  planeWidth = EXPLODED_3D_WORLD_WIDTH,
+  planeDepth = EXPLODED_3D_WORLD_WIDTH * 0.85,
+  targetLayerY = 0,
+): OrbitCameraPreset {
+  const safeW = Math.max(320, viewportWidth);
+  const safeH = Math.max(480, viewportHeight);
+  const aspect = safeW / safeH;
+
+  const isPortrait = aspect < 0.72;
+  const fovDeg = isPortrait ? 44 : 40;
+  const halfFovV = ((fovDeg * 0.5) * Math.PI) / 180;
+  const tanHalfV = Math.tan(halfFovV);
+  const tanHalfH = tanHalfV * aspect;
+
+  const azimuthRad = (24 * Math.PI) / 180;
+  const elevationRad = (42 * Math.PI) / 180;
+  const cosA = Math.cos(azimuthRad);
+  const sinA = Math.sin(azimuthRad);
+  const sinE = Math.sin(elevationRad);
+  const cosE = Math.cos(elevationRad);
+
+  const halfW = planeWidth * 0.5;
+  const halfD = planeDepth * 0.5;
+  const projHalfX = halfW * cosA + halfD * sinA;
+  const projHalfY = (halfW * sinA + halfD * cosA) * sinE + 0.6;
+  const frontDepthOffset = (halfW * sinA + halfD * cosA) * cosE + 0.5;
+
+  const horizMargin = isPortrait ? 0.84 : 0.86;
+  const vertMargin = isPortrait ? 0.74 : 0.8;
+
+  const distForWidth =
+    projHalfX / Math.max(1e-4, tanHalfH * horizMargin) + frontDepthOffset;
+  const distForHeight =
+    projHalfY / Math.max(1e-4, tanHalfV * vertMargin) + frontDepthOffset;
+  const distance = Math.max(11.5, Math.min(26, Math.max(distForWidth, distForHeight)));
+
+  const horizDist = cosE * distance;
+  const targetY = targetLayerY + 0.14;
+  return {
+    position: [sinA * horizDist, targetY + sinE * distance, cosA * horizDist],
+    target: [0, targetY, 0],
+    fov: fovDeg,
+  };
+}
+
+/**
  * Builds elevated blue/cyan 3D cylinder specs for Layer 02 (Spatial P.U. Distribution)
  * using real P.U. observations from `houseClustersResult` (and optional standalone P.U. pins).
  * Never invents neighbourhood boundaries or census population figures.

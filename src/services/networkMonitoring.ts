@@ -413,6 +413,25 @@ export function formatNetworkTypeLabel(
   return 'Unavailable';
 }
 
+export function formatNetworkOperatorLabel(
+  operatorName: string | null | undefined,
+): string {
+  if (typeof operatorName !== 'string') return 'Unverified';
+  const trimmed = operatorName.trim();
+  if (!trimmed) return 'Unverified';
+  const lower = trimmed.toLowerCase();
+  if (
+    lower === 'null' ||
+    lower === 'undefined' ||
+    lower === 'unknown' ||
+    lower === 'unavailable' ||
+    lower === 'n/a'
+  ) {
+    return 'Unverified';
+  }
+  return trimmed;
+}
+
 export function formatConnectivityStateLabel(
   record: NetworkMeasurementRecord | null,
 ): string {

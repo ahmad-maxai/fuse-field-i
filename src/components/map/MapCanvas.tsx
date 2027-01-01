@@ -203,6 +203,8 @@ export function MapCanvas({
   const targetPitchRef = useRef<number>(
     explodedOpen ? 52 : viewMode === '3d' ? 50 : 0,
   );
+  const explodedOpenRef = useRef<boolean>(explodedOpen);
+  const moveRafRef = useRef<number | null>(null);
 
   deviceLocationRef.current = deviceLocation;
   routesGeoJsonRef.current = routesGeoJson ?? EMPTY_ROUTES_GEOJSON;
@@ -221,6 +223,7 @@ export function MapCanvas({
 
   cameraRef.current = camera;
   onCameraChangeRef.current = onCameraChange;
+  explodedOpenRef.current = explodedOpen;
   targetPitchRef.current = explodedOpen ? 52 : viewMode === '3d' ? 50 : 0;
 
   const [status, setStatus] = useState<MapStatus>('loading');
@@ -259,16 +262,18 @@ export function MapCanvas({
   }, []);
 
   const syncProjectedGeometry = useCallback((map: MapLibreMap) => {
-    const center = map.getCenter();
-    const zoom = map.getZoom();
-    const nextBounds = resolveReferenceGeoBounds(
-      center.lng,
-      center.lat,
-      zoom,
-      boundsRef.current,
-    );
-    boundsRef.current = nextBounds;
-    setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+    if (explodedOpenRef.current) {
+      const center = map.getCenter();
+      const zoom = map.getZoom();
+      const nextBounds = resolveReferenceGeoBounds(
+        center.lng,
+        center.lat,
+        zoom,
+        boundsRef.current,
+      );
+      boundsRef.current = nextBounds;
+      setProjectedQuad(projectGeoQuadFromMap(map, nextBounds));
+    }
     syncAccuracyRingScale(map);
   }, [syncAccuracyRingScale]);
 
@@ -701,14 +706,22 @@ export function MapCanvas({
 
       const handleMove = () => {
         if (disposed) return;
-        const c = instance.getCenter();
-        onCameraChangeRef.current({
-          center: [c.lng, c.lat],
-          zoom: instance.getZoom(),
-          bearing: instance.getBearing(),
-          pitch: instance.getPitch(),
+        syncAccuracyRingScale(instance);
+        if (moveRafRef.current !== null) return;
+        moveRafRef.current = window.requestAnimationFrame(() => {
+          moveRafRef.current = null;
+          if (disposed) return;
+          const c = instance.getCenter();
+          onCameraChangeRef.current({
+            center: [c.lng, c.lat],
+            zoom: instance.getZoom(),
+            bearing: instance.getBearing(),
+            pitch: instance.getPitch(),
+          });
+          if (explodedOpenRef.current) {
+            syncProjectedGeometry(instance);
+          }
         });
-        syncProjectedGeometry(instance);
       };
 
       const handleLoad = () => {
@@ -877,6 +890,10 @@ export function MapCanvas({
 
     return () => {
       disposed = true;
+      if (moveRafRef.current !== null) {
+        window.cancelAnimationFrame(moveRafRef.current);
+        moveRafRef.current = null;
+      }
       locationMarkerRef.current?.remove();
       locationMarkerRef.current = null;
       accuracyMarkerRef.current?.remove();
@@ -1196,7 +1213,7 @@ export function MapCanvas({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed top-[74px] left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1.5 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm"
+          className="pointer-events-none fixed top-[74px] left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-3 py-1.5 text-[11px] font-medium text-[var(--clipmax-fg-primary)] shadow-[var(--clipmax-shadow-control)]"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
           <span>Loading map…</span>

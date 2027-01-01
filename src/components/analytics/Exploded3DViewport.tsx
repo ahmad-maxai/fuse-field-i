@@ -17,6 +17,7 @@ import {
   aggregateNetworkStrengthPins,
   buildPuDistributionCylinders,
   computeDefaultOrbitCameraConfig,
+  computeExpandedLayerCameraConfig,
   computePlaneDepthFromBounds,
   computeStackLayerY,
   EXPLODED_3D_LAYER_COUNT,
@@ -24,6 +25,7 @@ import {
   EXPLODED_3D_WORLD_WIDTH,
   geoToWorldXZ,
   worldXZToGeo,
+  type OrbitCameraPreset,
 } from '../../services/exploded3dScene';
 import type { FieldPinRecord } from '../../services/fieldPins';
 import type { SessionRouteGeoJson } from '../../services/gpsRecording';
@@ -49,6 +51,7 @@ export interface Exploded3DViewportProps {
   bounds: SpatialGeoBounds;
   layerVisibility: Record<ExplodedLayerId, boolean>;
   selectedLayerId: ExplodedLayerId | null;
+  expandedLayerId?: ExplodedLayerId | null;
   routesGeoJson: SessionRouteGeoJson;
   networkGeoJson: NetworkStrengthGeoJson;
   houseClustersGeoJson: HouseClusterGeoJson;
@@ -136,20 +139,31 @@ function disposeMaterial(material: THREE.Material) {
   material.dispose();
 }
 
-function disposeObjectTree(root: THREE.Object3D) {
+function disposeObjectTree(
+  root: THREE.Object3D,
+  disposedGeos: Set<THREE.BufferGeometry> = new Set(),
+  disposedMats: Set<THREE.Material> = new Set(),
+) {
   while (root.children.length > 0) {
     const child = root.children[0];
     root.remove(child);
-    disposeObjectTree(child);
+    disposeObjectTree(child, disposedGeos, disposedMats);
   }
   const obj = root as THREE.Mesh;
-  if (obj.geometry) {
+  if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+    disposedGeos.add(obj.geometry);
     obj.geometry.dispose();
   }
   if (obj.material) {
     if (Array.isArray(obj.material)) {
-      obj.material.forEach(disposeMaterial);
-    } else {
+      obj.material.forEach((m) => {
+        if (!disposedMats.has(m)) {
+          disposedMats.add(m);
+          disposeMaterial(m);
+        }
+      });
+    } else if (!disposedMats.has(obj.material)) {
+      disposedMats.add(obj.material);
       disposeMaterial(obj.material);
     }
   }
@@ -619,6 +633,7 @@ export function Exploded3DViewport({
   bounds,
   layerVisibility,
   selectedLayerId,
+  expandedLayerId = null,
   routesGeoJson,
   networkGeoJson,
   houseClustersGeoJson,
@@ -635,7 +650,20 @@ export function Exploded3DViewport({
   onLongPressCoords,
 }: Exploded3DViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [edgeCallouts, setEdgeCallouts] = useState<ProjectedEdgeCallout[]>([]);
+  const calloutElRefs = useRef<Record<ExplodedLayerId, HTMLButtonElement | null>>({
+    'base-map': null,
+    'users-per-neighbourhood': null,
+    routes: null,
+    'network-strength': null,
+    'house-clusters': null,
+  });
+  const [demReadyFlag, setDemReadyFlag] = useState(false);
+
+  const boundsSig = useMemo(
+    () =>
+      `${bounds.west.toFixed(5)},${bounds.south.toFixed(5)},${bounds.east.toFixed(5)},${bounds.north.toFixed(5)}`,
+    [bounds.west, bounds.south, bounds.east, bounds.north],
+  );
 
   const planeDepth = useMemo(
     () => computePlaneDepthFromBounds(bounds, EXPLODED_3D_WORLD_WIDTH),
@@ -647,6 +675,9 @@ export function Exploded3DViewport({
   const planeDepthRef = useRef(planeDepth);
   const layerVisibilityRef = useRef(layerVisibility);
   const selectedLayerIdRef = useRef(selectedLayerId);
+  const expandedLayerIdRef = useRef<ExplodedLayerId | null>(expandedLayerId);
+  const prevExpandedLayerIdRef = useRef<ExplodedLayerId | null>(expandedLayerId);
+  const savedStackCameraRef = useRef<OrbitCameraPreset | null>(null);
   const routesGeoJsonRef = useRef(routesGeoJson);
   const networkGeoJsonRef = useRef(networkGeoJson);
   const houseClustersGeoJsonRef = useRef(houseClustersGeoJson);
@@ -664,6 +695,7 @@ export function Exploded3DViewport({
   planeDepthRef.current = planeDepth;
   layerVisibilityRef.current = layerVisibility;
   selectedLayerIdRef.current = selectedLayerId;
+  expandedLayerIdRef.current = expandedLayerId;
   routesGeoJsonRef.current = routesGeoJson;
   networkGeoJsonRef.current = networkGeoJson;
   houseClustersGeoJsonRef.current = houseClustersGeoJson;
@@ -691,10 +723,12 @@ export function Exploded3DViewport({
     repaintAllSurfaces: () => void;
     updateInspectionPin: () => void;
     triggerResetCamera: () => void;
+    animateToCameraPreset: (preset: OrbitCameraPreset) => void;
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
     pickMeshes: THREE.Mesh[];
     layerY: Record<ExplodedLayerId, number>;
+    getViewportSize: () => { width: number; height: number };
   } | null>(null);
 
   const activePointersRef = useRef<Set<number>>(new Set());
@@ -1046,21 +1080,16 @@ export function Exploded3DViewport({
         cyl.castShadow = !isSoftwareGl;
         container.add(cyl);
 
-        const cap = new THREE.Mesh(capRingGeo.clone(), capMat.clone());
+        const cap = new THREE.Mesh(capRingGeo, capMat);
         cap.scale.setScalar(spec.radiusWorld * 0.94);
         cap.position.set(xz.x, groundY + spec.heightWorld + 0.008, xz.z);
         container.add(cap);
 
-        const base = new THREE.Mesh(baseRingGeo.clone(), baseMat.clone());
+        const base = new THREE.Mesh(baseRingGeo, baseMat);
         base.scale.setScalar(spec.radiusWorld);
         base.position.set(xz.x, groundY + 0.015, xz.z);
         container.add(base);
       }
-
-      capRingGeo.dispose();
-      baseRingGeo.dispose();
-      capMat.dispose();
-      baseMat.dispose();
     }
 
     function buildLayer03WhiteRoutes(
@@ -1128,14 +1157,14 @@ export function Exploded3DViewport({
           for (let i = 1; i < pts.length; i++) {
             const segCurve = new THREE.LineCurve3(pts[i - 1], pts[i]);
             const segGeo = new THREE.TubeGeometry(segCurve, 2, radius * 0.85, 6, false);
-            const segMesh = new THREE.Mesh(segGeo, interruptedMat.clone());
+            const segMesh = new THREE.Mesh(segGeo, interruptedMat);
             container.add(segMesh);
           }
         } else {
           const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.25);
           const tubularSegments = Math.min(180, Math.max(16, pts.length * 4));
           const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
-          const tubeMesh = new THREE.Mesh(tubeGeo, whiteMat.clone());
+          const tubeMesh = new THREE.Mesh(tubeGeo, whiteMat);
           container.add(tubeMesh);
 
           // Place crisp white directional cones along path tangents
@@ -1145,7 +1174,7 @@ export function Exploded3DViewport({
             const t = Math.min(0.92, a / (arrowCount + 1));
             const pos = curve.getPointAt(t);
             curve.getTangentAt(t, _tangent);
-            const cone = new THREE.Mesh(arrowGeo.clone(), whiteMat.clone());
+            const cone = new THREE.Mesh(arrowGeo, whiteMat);
             cone.position.copy(pos);
             _quat.setFromUnitVectors(_vec3Up, _tangent.normalize());
             cone.quaternion.copy(_quat);
@@ -1155,6 +1184,7 @@ export function Exploded3DViewport({
       }
 
       // Crisp start/end markers resting on terrain surface
+      const markerGeo = new THREE.SphereGeometry(0.068, 12, 12);
       for (const feature of geo.features) {
         if (feature.geometry.type !== 'Point') continue;
         const [lng, lat] = feature.geometry.coordinates;
@@ -1162,18 +1192,12 @@ export function Exploded3DViewport({
         const y = sampleWorldTerrainY(grid, xz.u, xz.v, amp) + 0.055;
         const kind = 'kind' in feature.properties ? feature.properties.kind : 'single';
         const marker = new THREE.Mesh(
-          new THREE.SphereGeometry(0.068, 12, 12),
-          kind === 'start' ? startMat.clone() : endMat.clone(),
+          markerGeo,
+          kind === 'start' ? startMat : endMat,
         );
         marker.position.set(xz.x, y, xz.z);
         container.add(marker);
       }
-
-      arrowGeo.dispose();
-      whiteMat.dispose();
-      interruptedMat.dispose();
-      startMat.dispose();
-      endMat.dispose();
     }
 
     function buildLayer04NetworkPins(
@@ -1219,7 +1243,7 @@ export function Exploded3DViewport({
           roughness: 0.24,
           metalness: 0.1,
         });
-        const head = new THREE.Mesh(headGeo.clone(), headMat);
+        const head = new THREE.Mesh(headGeo, headMat);
         head.position.set(xz.x, groundY + pin.pinHeightWorld + 0.04, xz.z);
         head.castShadow = !isSoftwareGl;
         container.add(head);
@@ -1230,13 +1254,10 @@ export function Exploded3DViewport({
           opacity: 0.72,
           side: THREE.DoubleSide,
         });
-        const ring = new THREE.Mesh(ringGeo.clone(), ringMat);
+        const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.position.set(xz.x, groundY + 0.018, xz.z);
         container.add(ring);
       }
-
-      headGeo.dispose();
-      ringGeo.dispose();
     }
 
     function buildLayer05ClusterRings(
@@ -1412,7 +1433,14 @@ export function Exploded3DViewport({
         EXPLODED_3D_WORLD_WIDTH,
         planeDepthRef.current,
       );
-      inspectionGroup.position.set(xz.x, 0, xz.z);
+      const expandedId = expandedLayerIdRef.current;
+      const baseY = expandedId ? layerY[expandedId] ?? 0 : 0;
+      const grid = terrainGridRef.current;
+      const amp = computeTerrainReliefAmplitude(grid);
+      const reliefY = expandedId
+        ? sampleWorldTerrainY(grid, xz.u, xz.v, amp)
+        : 0;
+      inspectionGroup.position.set(xz.x, baseY + reliefY, xz.z);
       inspectionGroup.visible = true;
       requestRender();
     }
@@ -1511,7 +1539,6 @@ export function Exploded3DViewport({
     let activeResetTarget: ReturnType<
       typeof computeDefaultOrbitCameraConfig
     > | null = null;
-    let calloutFrameSkip = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1547,18 +1574,35 @@ export function Exploded3DViewport({
 
         let needsMoreFrames = false;
 
-        const selectedIdx = selectedLayerIdRef.current
-          ? APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
-              (l) => l.id === selectedLayerIdRef.current,
-            )
-          : -1;
+        const expandedId = expandedLayerIdRef.current;
+        const isExpanded = expandedId !== null;
+        guidePostsGroup.visible = !isExpanded;
+        if (expandedId) {
+          groundShadowMesh.position.y =
+            layerY[expandedId] - TERRAIN_SKIRT_DEPTH - 0.14;
+        } else {
+          groundShadowMesh.position.y = -TERRAIN_SKIRT_DEPTH - 0.14;
+        }
+
+        const selectedIdx =
+          !isExpanded && selectedLayerIdRef.current
+            ? APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
+                (l) => l.id === selectedLayerIdRef.current,
+              )
+            : -1;
         const focusedIdx = selectedIdx >= 0 ? selectedIdx : null;
 
         APPROVED_EXPLODED_LAYER_DEFINITIONS.forEach((def, idx) => {
           const grp = layerGroups[def.id];
-          grp.visible = layerVisibilityRef.current[def.id];
+          grp.visible = isExpanded
+            ? def.id === expandedId
+            : layerVisibilityRef.current[def.id];
 
-          const targetY = computeStackLayerY(idx, focusedIdx);
+          const targetY = isExpanded
+            ? def.id === expandedId
+              ? idx * EXPLODED_3D_LAYER_SPACING
+              : layerY[def.id]
+            : computeStackLayerY(idx, focusedIdx);
           const nextY = THREE.MathUtils.damp(layerY[def.id], targetY, 9, dt);
           if (Math.abs(nextY - targetY) > 0.002) {
             needsMoreFrames = true;
@@ -1566,16 +1610,24 @@ export function Exploded3DViewport({
           layerY[def.id] = nextY;
           grp.position.y = nextY;
 
-          const isSelected = selectedLayerIdRef.current === def.id;
+          const isSelected = isExpanded
+            ? def.id === expandedId
+            : selectedLayerIdRef.current === def.id;
           const rimMat = layerRimMats[def.id];
           rimMat.color.setHex(
             isSelected ? 0xffffff : LAYER_ACCENT_HEX[def.id],
           );
-          rimMat.opacity = isSelected ? 0.96 : 0.42;
+          rimMat.opacity = isExpanded
+            ? 0.58
+            : isSelected
+              ? 0.96
+              : 0.42;
 
           const topMat = layerTopMats[def.id];
           topMat.color.setHex(
-            focusedIdx === null || isSelected ? 0xffffff : 0x94a3b8,
+            isExpanded || focusedIdx === null || isSelected
+              ? 0xffffff
+              : 0x94a3b8,
           );
         });
 
@@ -1648,11 +1700,32 @@ export function Exploded3DViewport({
 
         renderer.render(scene, camera);
 
-        calloutFrameSkip += 1;
-        if (calloutFrameSkip % 2 === 1 || !needsMoreFrames) {
-          const rect = renderer.domElement.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) {
-            setEdgeCallouts(projectLayerEdgeCallouts(rect.width, rect.height));
+        // Mutate DOM callout transforms directly via refs (zero React re-renders at 60fps)
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          if (expandedLayerIdRef.current !== null) {
+            APPROVED_EXPLODED_LAYER_DEFINITIONS.forEach((def) => {
+              const el = calloutElRefs.current[def.id];
+              if (el) el.style.display = 'none';
+            });
+          } else {
+            const placed = projectLayerEdgeCallouts(rect.width, rect.height);
+            const visibleIds = new Set<ExplodedLayerId>();
+            for (const tag of placed) {
+              visibleIds.add(tag.layerId);
+              const el = calloutElRefs.current[tag.layerId];
+              if (!el) continue;
+              el.style.display = 'inline-flex';
+              el.style.transform = `translate3d(${tag.x.toFixed(1)}px, ${tag.y.toFixed(1)}px, 0) ${
+                tag.alignRightEdge ? 'translateX(-100%)' : 'translateX(-10%)'
+              } translateY(-50%)`;
+            }
+            APPROVED_EXPLODED_LAYER_DEFINITIONS.forEach((def) => {
+              if (!visibleIds.has(def.id)) {
+                const el = calloutElRefs.current[def.id];
+                if (el) el.style.display = 'none';
+              }
+            });
           }
         }
 
@@ -1718,18 +1791,40 @@ export function Exploded3DViewport({
       triggerResetCamera: () => {
         const w = Math.max(320, mount.clientWidth || window.innerWidth);
         const h = Math.max(480, mount.clientHeight || window.innerHeight);
-        activeResetTarget = computeDefaultOrbitCameraConfig(
-          w,
-          h,
-          EXPLODED_3D_WORLD_WIDTH,
-          planeDepthRef.current,
-        );
+        const expandedId = expandedLayerIdRef.current;
+        if (expandedId) {
+          const idx = APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
+            (l) => l.id === expandedId,
+          );
+          activeResetTarget = computeExpandedLayerCameraConfig(
+            w,
+            h,
+            EXPLODED_3D_WORLD_WIDTH,
+            planeDepthRef.current,
+            Math.max(0, idx) * EXPLODED_3D_LAYER_SPACING,
+          );
+        } else {
+          activeResetTarget = computeDefaultOrbitCameraConfig(
+            w,
+            h,
+            EXPLODED_3D_WORLD_WIDTH,
+            planeDepthRef.current,
+          );
+        }
+        requestRender();
+      },
+      animateToCameraPreset: (preset: OrbitCameraPreset) => {
+        activeResetTarget = preset;
         requestRender();
       },
       camera,
       controls,
       pickMeshes,
       layerY,
+      getViewportSize: () => ({
+        width: Math.max(320, mount.clientWidth || window.innerWidth),
+        height: Math.max(480, mount.clientHeight || window.innerHeight),
+      }),
     };
 
     rebuildGeometryAndData();
@@ -1758,16 +1853,19 @@ export function Exploded3DViewport({
     };
   }, [cancelLongPress]);
 
-  // Fetch genuine Terrarium DEM elevation grid asynchronously when bounds change
+  // Fetch genuine Terrarium DEM elevation grid asynchronously only when rounded bounds actually change
   useEffect(() => {
     const controller = new AbortController();
-    terrainGridRef.current = buildFallbackTerrainGrid(bounds);
+    const currentBounds = boundsRef.current;
+    setDemReadyFlag(false);
+    terrainGridRef.current = buildFallbackTerrainGrid(currentBounds);
     sceneHandlesRef.current?.rebuildGeometryAndData();
 
-    fetchTerrainElevationGrid(bounds, controller.signal)
+    fetchTerrainElevationGrid(currentBounds, controller.signal)
       .then((demGrid) => {
         if (controller.signal.aborted) return;
         terrainGridRef.current = demGrid;
+        setDemReadyFlag(demGrid.hasRealDem);
         sceneHandlesRef.current?.rebuildGeometryAndData();
       })
       .catch(() => {
@@ -1777,7 +1875,92 @@ export function Exploded3DViewport({
     return () => {
       controller.abort();
     };
-  }, [bounds]);
+  }, [boundsSig]);
+
+  // Smoothly preserve & restore 3D camera across stack <-> expanded layer transitions
+  useEffect(() => {
+    const handles = sceneHandlesRef.current;
+    const prev = prevExpandedLayerIdRef.current;
+    prevExpandedLayerIdRef.current = expandedLayerId;
+    if (!handles) return;
+
+    const { width, height } = handles.getViewportSize();
+
+    if (prev === null && expandedLayerId !== null) {
+      // Save exact user stack camera state before focusing expanded 3D layer
+      savedStackCameraRef.current = {
+        position: [
+          handles.camera.position.x,
+          handles.camera.position.y,
+          handles.camera.position.z,
+        ],
+        target: [
+          handles.controls.target.x,
+          handles.controls.target.y,
+          handles.controls.target.z,
+        ],
+        fov: handles.camera.fov,
+      };
+      const idx = APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
+        (l) => l.id === expandedLayerId,
+      );
+      const targetLayerY = Math.max(0, idx) * EXPLODED_3D_LAYER_SPACING;
+      handles.animateToCameraPreset(
+        computeExpandedLayerCameraConfig(
+          width,
+          height,
+          EXPLODED_3D_WORLD_WIDTH,
+          planeDepthRef.current,
+          targetLayerY,
+        ),
+      );
+      handles.updateInspectionPin();
+      return;
+    }
+
+    if (prev !== null && expandedLayerId !== null && prev !== expandedLayerId) {
+      // Preserve user's expanded 3D orientation/tilt/distance relative to the newly selected stratum
+      const prevIdx = APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
+        (l) => l.id === prev,
+      );
+      const nextIdx = APPROVED_EXPLODED_LAYER_DEFINITIONS.findIndex(
+        (l) => l.id === expandedLayerId,
+      );
+      const deltaY =
+        (Math.max(0, nextIdx) - Math.max(0, prevIdx)) *
+        EXPLODED_3D_LAYER_SPACING;
+      handles.animateToCameraPreset({
+        position: [
+          handles.camera.position.x,
+          handles.camera.position.y + deltaY,
+          handles.camera.position.z,
+        ],
+        target: [
+          handles.controls.target.x,
+          handles.controls.target.y + deltaY,
+          handles.controls.target.z,
+        ],
+        fov: handles.camera.fov,
+      });
+      handles.updateInspectionPin();
+      return;
+    }
+
+    if (prev !== null && expandedLayerId === null) {
+      // Smoothly restore saved stack camera instead of resetting user's orientation
+      const restored =
+        savedStackCameraRef.current ??
+        computeDefaultOrbitCameraConfig(
+          width,
+          height,
+          EXPLODED_3D_WORLD_WIDTH,
+          planeDepthRef.current,
+        );
+      savedStackCameraRef.current = null;
+      handles.animateToCameraPreset(restored);
+      handles.updateInspectionPin();
+    }
+  }, [expandedLayerId]);
 
   // Rebuild 3D meshes & overlay textures when field data changes
   useEffect(() => {
@@ -1797,7 +1980,7 @@ export function Exploded3DViewport({
 
   useEffect(() => {
     sceneHandlesRef.current?.requestRender();
-  }, [layerVisibility, selectedLayerId]);
+  }, [layerVisibility, selectedLayerId, expandedLayerId]);
 
   useEffect(() => {
     sceneHandlesRef.current?.updateInspectionPin();
@@ -1824,32 +2007,39 @@ export function Exploded3DViewport({
 
       _raycaster.setFromCamera(_ndc, handles.camera);
 
+      const expandedId = expandedLayerIdRef.current;
       const visiblePickMeshes = handles.pickMeshes.filter((mesh) => {
         const lid = mesh.userData.layerId as ExplodedLayerId | undefined;
-        return lid ? layerVisibilityRef.current[lid] : false;
+        if (!lid) return false;
+        return expandedId !== null
+          ? lid === expandedId
+          : layerVisibilityRef.current[lid];
       });
       const hits = _raycaster.intersectObjects(visiblePickMeshes, false);
 
       if (hits.length > 0) {
         const preferred =
-          selectedLayerIdRef.current !== null
-            ? hits.find(
-                (h) => h.object.userData.layerId === selectedLayerIdRef.current,
-              ) ?? hits[0]
-            : hits[0];
+          expandedId !== null
+            ? hits[0]
+            : selectedLayerIdRef.current !== null
+              ? hits.find(
+                  (h) => h.object.userData.layerId === selectedLayerIdRef.current,
+                ) ?? hits[0]
+              : hits[0];
         return {
           layerId: preferred.object.userData.layerId as ExplodedLayerId,
           point: preferred.point,
         };
       }
 
-      const fallbackY = selectedLayerIdRef.current
-        ? handles.layerY[selectedLayerIdRef.current] ?? 0
+      const fallbackLayerId = expandedId ?? selectedLayerIdRef.current;
+      const fallbackY = fallbackLayerId
+        ? handles.layerY[fallbackLayerId] ?? 0
         : 0;
       _rayPlane.constant = -fallbackY;
       if (_raycaster.ray.intersectPlane(_rayPlane, _rayHit)) {
         return {
-          layerId: selectedLayerIdRef.current ?? ('base-map' as ExplodedLayerId),
+          layerId: fallbackLayerId ?? ('base-map' as ExplodedLayerId),
           point: _rayHit.clone(),
         };
       }
@@ -1923,7 +2113,8 @@ export function Exploded3DViewport({
       down &&
       down.pointerId === event.pointerId &&
       !down.moved &&
-      performance.now() - down.timestamp < LONG_PRESS_DURATION_MS
+      performance.now() - down.timestamp < LONG_PRESS_DURATION_MS &&
+      expandedLayerIdRef.current === null
     ) {
       const hit = raycastFromClientPoint(event.clientX, event.clientY);
       if (hit) {
@@ -1940,10 +2131,33 @@ export function Exploded3DViewport({
     }
   }
 
+  const staticTagSublabels = useMemo(() => {
+    const netCount = networkGeoJson.features.length;
+    const puObs = houseClustersResult.stats.deduplicatedObservationCount;
+    return {
+      'base-map': demReadyFlag ? 'DEM relief' : 'Topo base',
+      'users-per-neighbourhood': puObs > 0 ? `${puObs} P.U. obs` : 'No P.U.',
+      routes: routeSegmentCount > 0 ? `${routeSegmentCount} tracks` : 'Empty',
+      'network-strength': netCount > 0 ? `${netCount} pts` : 'Empty',
+      'house-clusters':
+        puObs > 0 ? `${houseClusterCount || puObs} heat` : 'Empty',
+    } satisfies Record<ExplodedLayerId, string>;
+  }, [
+    demReadyFlag,
+    networkGeoJson.features.length,
+    houseClustersResult.stats.deduplicatedObservationCount,
+    routeSegmentCount,
+    houseClusterCount,
+  ]);
+
   return (
     <div
       data-exploded-3d-viewport
-      aria-label="Interactive 3D Exploded Spatial Stack"
+      aria-label={
+        expandedLayerId
+          ? `Interactive 3D Expanded Layer: ${expandedLayerId}`
+          : 'Interactive 3D Exploded Spatial Stack'
+      }
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUpOrCancel}
@@ -1957,27 +2171,26 @@ export function Exploded3DViewport({
       />
 
       <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
-        {edgeCallouts.map((tag) => {
-          const isSelected = selectedLayerId === tag.layerId;
+        {APPROVED_EXPLODED_LAYER_DEFINITIONS.map((def) => {
+          const isSelected = selectedLayerId === def.id;
           return (
             <button
-              key={`3d-edge-tag-${tag.layerId}`}
+              key={`3d-edge-tag-${def.id}`}
+              ref={(node) => {
+                calloutElRefs.current[def.id] = node;
+              }}
               type="button"
-              data-testid={`exploded-3d-tag-${tag.layerId}`}
+              data-testid={`exploded-3d-tag-${def.id}`}
               onClick={(e) => {
                 e.stopPropagation();
-                if (selectedLayerId === tag.layerId) {
-                  onExpandLayer(tag.layerId);
+                if (selectedLayerId === def.id) {
+                  onExpandLayer(def.id);
                 } else {
-                  onSelectLayer(tag.layerId);
+                  onSelectLayer(def.id);
                 }
               }}
-              style={{
-                transform: `translate3d(${tag.x.toFixed(1)}px, ${tag.y.toFixed(1)}px, 0) ${
-                  tag.alignRightEdge ? 'translateX(-100%)' : 'translateX(-10%)'
-                } translateY(-50%)`,
-              }}
-              className={`pointer-events-auto fixed top-0 left-0 inline-flex min-h-[24px] items-center gap-1.5 rounded-[7px] border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
+              style={{ display: 'none' }}
+              className={`pointer-events-auto fixed top-0 left-0 items-center gap-1.5 rounded-[7px] border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition-colors ${
                 isSelected
                   ? 'border-[#E8EAED] bg-[#2D333B] text-[#F8FAFC] shadow-[0_2px_10px_rgba(0,0,0,0.48)]'
                   : 'border-[rgba(255,255,255,0.14)] bg-[#1F242C]/92 text-[#E2E8F0] hover:bg-[#2D333B]'
@@ -1986,14 +2199,14 @@ export function Exploded3DViewport({
               <span
                 aria-hidden="true"
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ backgroundColor: LAYER_DOT_CSS[tag.layerId] }}
+                style={{ backgroundColor: LAYER_DOT_CSS[def.id] }}
               />
               <span className="font-mono-tabular text-[#94A3B8]">
-                0{tag.order}
+                0{def.order}
               </span>
-              <span>{tag.label}</span>
+              <span>{def.label}</span>
               <span className="hidden text-[9px] text-[#94A3B8] min-[390px]:inline">
-                · {tag.sublabel}
+                · {staticTagSublabels[def.id]}
               </span>
             </button>
           );

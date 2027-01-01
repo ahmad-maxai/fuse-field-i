@@ -6,6 +6,7 @@ import {
   aggregateNetworkStrengthPins,
   buildPuDistributionCylinders,
   computeDefaultOrbitCameraConfig,
+  computeExpandedLayerCameraConfig,
   computeExplodedStackBounds,
   computePlaneDepthFromBounds,
   computeStackLayerY,
@@ -314,3 +315,33 @@ test('aggregateNetworkStrengthPins computes exact averages, omits empty cells, a
   assert.ok(allowedBlues.has(cellA.cssColor));
   assert.ok(allowedBlues.has(cellB.cssColor));
 });
+
+test('computeExpandedLayerCameraConfig centers on the active layer slab with valid framing in portrait and landscape', () => {
+  const planeW = 10;
+  const planeD = 8;
+  const targetY = 2.4;
+
+  const portrait = computeExpandedLayerCameraConfig(390, 844, planeW, planeD, targetY);
+  const landscape = computeExpandedLayerCameraConfig(1280, 720, planeW, planeD, targetY);
+
+  assert.ok(Math.abs(portrait.target[1] - (targetY + 0.14)) < 1e-6);
+  assert.ok(Math.abs(landscape.target[1] - (targetY + 0.14)) < 1e-6);
+
+  const portraitDist = Math.hypot(
+    portrait.position[0] - portrait.target[0],
+    portrait.position[1] - portrait.target[1],
+    portrait.position[2] - portrait.target[2],
+  );
+  const landscapeDist = Math.hypot(
+    landscape.position[0] - landscape.target[0],
+    landscape.position[1] - landscape.target[1],
+    landscape.position[2] - landscape.target[2],
+  );
+
+  assert.ok(portraitDist > 0 && Number.isFinite(portraitDist));
+  assert.ok(landscapeDist > 0 && Number.isFinite(landscapeDist));
+  assert.ok(portrait.position[1] > targetY);
+  assert.ok(landscape.position[1] > targetY);
+  assert.ok(portraitDist > landscapeDist);
+});
+

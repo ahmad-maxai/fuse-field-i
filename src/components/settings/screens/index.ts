@@ -1,6 +1,12 @@
 export { AboutSettingsScreen } from './AboutSettingsScreen';
-export { DevicesSettingsScreen } from './DevicesSettingsScreen';
-export { GpsSettingsScreen } from './GpsSettingsScreen';
+export {
+  DevicesSettingsScreen,
+  type DevicesSettingsScreenProps,
+} from './DevicesSettingsScreen';
+export {
+  GpsSettingsScreen,
+  type GpsSettingsScreenProps,
+} from './GpsSettingsScreen';
 export {
   MapSettingsScreen,
   type MapSettingsScreenProps,
@@ -10,6 +16,15 @@ export {
   type NetworkSettingsScreenProps,
 } from './NetworkSettingsScreen';
 export { SecuritySettingsScreen } from './SecuritySettingsScreen';
-export { SessionSettingsScreen } from './SessionSettingsScreen';
-export { StorageSettingsScreen } from './StorageSettingsScreen';
-export { SyncSettingsScreen } from './SyncSettingsScreen';
+export {
+  SessionSettingsScreen,
+  type SessionSettingsScreenProps,
+} from './SessionSettingsScreen';
+export {
+  StorageSettingsScreen,
+  type StorageSettingsScreenProps,
+} from './StorageSettingsScreen';
+export {
+  SyncSettingsScreen,
+  type SyncSettingsScreenProps,
+} from './SyncSettingsScreen';

@@ -20,7 +20,7 @@ export function MapAttribution({
   return (
     <div className="pointer-events-auto relative mb-1.5 flex w-full max-w-[480px] items-center justify-between gap-2 px-1">
       {/* Camera geographic coordinate & zoom readout (+ real GPS accuracy when live fix exists) */}
-      <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-2.5 py-1 text-[10px] text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm">
+      <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-2.5 py-1 text-[10px] text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)]">
         <span className="font-mono-tabular truncate">
           {camera.center[1].toFixed(4)}, {camera.center[0].toFixed(4)}
         </span>
@@ -49,7 +49,7 @@ export function MapAttribution({
           aria-expanded={open}
           aria-label="Map attribution and sources"
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-2.5 py-1 text-[10px] font-medium whitespace-nowrap text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm transition-colors hover:text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
+          className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] px-2.5 py-1 text-[10px] font-medium whitespace-nowrap text-[var(--clipmax-fg-muted)] shadow-[var(--clipmax-shadow-control)] transition-colors hover:text-[var(--clipmax-fg-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
         >
           <Info className="h-3 w-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
           <span>Map data</span>

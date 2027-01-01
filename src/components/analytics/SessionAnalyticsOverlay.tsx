@@ -91,7 +91,7 @@ export function SessionAnalyticsOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={`${session.title} Analytics`}
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-3 pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+14px)] backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/55 p-3 pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+14px)] sm:items-center"
       onClick={onClose}
     >
       <motion.section

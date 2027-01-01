@@ -188,7 +188,7 @@ export function ExplodedSpatialStack({
             style={{
               transform: `translate3d(${anchorX.toFixed(1)}px, ${anchorY.toFixed(1)}px, 0)`,
             }}
-            className={`fixed top-0 left-0 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium leading-tight shadow-[var(--clipmax-shadow-control)] backdrop-blur-sm ${
+            className={`fixed top-0 left-0 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium leading-tight shadow-[var(--clipmax-shadow-control)] ${
               isFocused
                 ? 'border-[var(--clipmax-fg-primary)] bg-[var(--clipmax-bg-floating)] text-[var(--clipmax-fg-primary)]'
                 : 'border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-bg-floating-dock)] text-[var(--clipmax-fg-primary)]'

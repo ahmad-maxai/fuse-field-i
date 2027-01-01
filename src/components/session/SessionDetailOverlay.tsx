@@ -28,6 +28,7 @@ import type {
 } from '../../hooks/useNetworkMonitoring';
 import {
   formatConnectivityStateLabel,
+  formatNetworkOperatorLabel,
   formatNetworkSignalSummary,
   formatNetworkTypeLabel,
 } from '../../services/networkMonitoring';
@@ -215,7 +216,7 @@ export function SessionDetailOverlay({
       aria-modal="true"
       aria-label={`${session.title} details`}
       onClick={onClose}
-      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-black/40 pt-[calc(var(--safe-top)+16px)] pb-[calc(var(--safe-bottom)+20px)] pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)] backdrop-blur-[2px]"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-black/52 pt-[calc(var(--safe-top)+16px)] pb-[calc(var(--safe-bottom)+20px)] pl-[calc(var(--safe-left)+16px)] pr-[calc(var(--safe-right)+16px)]"
     >
       {/* Session Detail Card */}
       <motion.div
@@ -570,6 +571,14 @@ export function SessionDetailOverlay({
                   </span>
                   <span className="font-mono-tabular font-medium text-[var(--clipmax-fg-primary)]">
                     {formatNetworkSignalSummary(latestNetwork)}
+                  </span>
+                </p>
+                <p className="text-[13px] leading-snug">
+                  <span className="text-[var(--clipmax-fg-muted)]">
+                    Operator:{' '}
+                  </span>
+                  <span className="font-medium text-[var(--clipmax-fg-primary)]">
+                    {formatNetworkOperatorLabel(latestNetwork.operatorName)}
                   </span>
                 </p>
                 <p className="text-[13px] leading-snug">

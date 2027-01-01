@@ -67,7 +67,7 @@ export function PinDetailModal({
       aria-modal="true"
       aria-label={`${pin.title} details`}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/58 p-4"
     >
       <motion.div
         onClick={(e) => e.stopPropagation()}
