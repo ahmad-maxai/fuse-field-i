@@ -30,7 +30,7 @@ export function MapControlSheet({
     <div className="flex flex-col px-2.5 pt-2.5 pb-1.5 min-[412px]:px-3">
       <DragHandle className="mb-2.5" />
 
-      <div className="flex flex-wrap items-end justify-between gap-x-1.5 gap-y-2 min-[390px]:flex-nowrap">
+      <div className="flex flex-nowrap items-end justify-between gap-x-1 min-[390px]:gap-x-1.5">
         <DateSelector
           selectedDateId={selectedDateId}
           onSelectDate={onSelectDate}

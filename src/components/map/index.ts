@@ -12,6 +12,10 @@ export {
   type ExplodedSpatialStackProps,
 } from './ExplodedSpatialStack';
 export {
+  GeographicInspectionSheet,
+  type GeographicInspectionSheetProps,
+} from './GeographicInspectionSheet';
+export {
   HouseClusterInspectionCard,
   type HouseClusterInspectionCardProps,
 } from './HouseClusterInspectionCard';

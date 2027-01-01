@@ -34,6 +34,7 @@ import {
   type ProjectedGeoQuad,
   type SpatialGeoBounds,
 } from '../../services/spatialLayers';
+import { queryTileLocationName } from '../../services/geographicInspection';
 import type { UiTheme } from '../../theme/tokens';
 import { ExplodedSpatialStack } from './ExplodedSpatialStack';
 
@@ -80,6 +81,12 @@ export interface MapCanvasProps {
   onSelectHouseCluster?: (featureId: string) => void;
   isPickingLocation?: boolean;
   onPickLocation?: (coords: { latitude: number; longitude: number }) => void;
+  inspectedCoords?: { latitude: number; longitude: number } | null;
+  onLongPressLocation?: (info: {
+    latitude: number;
+    longitude: number;
+    locationName: string | null;
+  }) => void;
 }
 
 const ROUTES_SOURCE_ID = 'fieldi-session-routes';
@@ -161,6 +168,8 @@ export function MapCanvas({
   onSelectHouseCluster,
   isPickingLocation = false,
   onPickLocation,
+  inspectedCoords = null,
+  onLongPressLocation,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -195,6 +204,8 @@ export function MapCanvas({
   const onSelectHouseClusterRef = useRef(onSelectHouseCluster);
   const isPickingLocationRef = useRef(isPickingLocation);
   const onPickLocationRef = useRef(onPickLocation);
+  const onLongPressLocationRef = useRef(onLongPressLocation);
+  const inspectedMarkerRef = useRef<MapLibreMarker | null>(null);
   const themeRef = useRef<UiTheme>(theme);
   const hasAutoCenteredRef = useRef(false);
   const lastRecenterIdRef = useRef<number | null>(null);
@@ -219,6 +230,7 @@ export function MapCanvas({
   onSelectHouseClusterRef.current = onSelectHouseCluster;
   isPickingLocationRef.current = isPickingLocation;
   onPickLocationRef.current = onPickLocation;
+  onLongPressLocationRef.current = onLongPressLocation;
   themeRef.current = theme;
 
   cameraRef.current = camera;
@@ -877,8 +889,166 @@ export function MapCanvas({
       instance.on('click', handleMapClick as never);
       instance.on('mousemove', handlePointerMove as never);
 
+      // Keep MapLibre canvas dimensions aligned cleanly on Android cold-start WebView resizes
+      let resizeRafId: number | null = null;
+      const resizeObserver =
+        typeof ResizeObserver !== 'undefined'
+          ? new ResizeObserver(() => {
+              if (disposed || resizeRafId !== null) return;
+              resizeRafId = window.requestAnimationFrame(() => {
+                resizeRafId = null;
+                if (disposed || !mapRef.current) return;
+                mapRef.current.resize();
+              });
+            })
+          : null;
+      resizeObserver?.observe(container);
+
+      // Non-intrusive long-press WGS84 coordinate inspection (never intercepts drag/pinch/rotate/click)
+      const LONG_PRESS_DURATION_MS = 520;
+      const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
+      const activePointers = new Set<number>();
+      let longPressTimer: number | null = null;
+      let longPressOrigin: {
+        pointerId: number;
+        clientX: number;
+        clientY: number;
+      } | null = null;
+
+      const cancelLongPress = () => {
+        if (longPressTimer !== null) {
+          window.clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+        longPressOrigin = null;
+      };
+
+      const onContainerPointerDown = (event: PointerEvent) => {
+        activePointers.add(event.pointerId);
+        if (activePointers.size > 1) {
+          cancelLongPress();
+          return;
+        }
+        if (
+          !event.isPrimary ||
+          isPickingLocationRef.current ||
+          !onLongPressLocationRef.current
+        ) {
+          return;
+        }
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+        const origin = {
+          pointerId: event.pointerId,
+          clientX: event.clientX,
+          clientY: event.clientY,
+        };
+        longPressOrigin = origin;
+        if (longPressTimer !== null) {
+          window.clearTimeout(longPressTimer);
+        }
+        longPressTimer = window.setTimeout(() => {
+          longPressTimer = null;
+          if (
+            disposed ||
+            !longPressOrigin ||
+            activePointers.size > 1 ||
+            isPickingLocationRef.current ||
+            !onLongPressLocationRef.current
+          ) {
+            return;
+          }
+          const rect = container.getBoundingClientRect();
+          const localX = longPressOrigin.clientX - rect.left;
+          const localY = longPressOrigin.clientY - rect.top;
+          longPressOrigin = null;
+          if (
+            localX < 0 ||
+            localY < 0 ||
+            localX > rect.width ||
+            localY > rect.height
+          ) {
+            return;
+          }
+          const lngLat = instance.unproject([localX, localY]);
+          const locationName = queryTileLocationName(instance, [localX, localY]);
+          onLongPressLocationRef.current({
+            latitude: lngLat.lat,
+            longitude: lngLat.lng,
+            locationName,
+          });
+        }, LONG_PRESS_DURATION_MS);
+      };
+
+      const onContainerPointerMove = (event: PointerEvent) => {
+        if (!longPressOrigin || longPressOrigin.pointerId !== event.pointerId) {
+          return;
+        }
+        const dist = Math.hypot(
+          event.clientX - longPressOrigin.clientX,
+          event.clientY - longPressOrigin.clientY,
+        );
+        if (dist > LONG_PRESS_MOVE_TOLERANCE_PX) {
+          cancelLongPress();
+        }
+      };
+
+      const onContainerPointerEnd = (event: PointerEvent) => {
+        activePointers.delete(event.pointerId);
+        if (longPressOrigin?.pointerId === event.pointerId) {
+          cancelLongPress();
+        }
+      };
+
+      const onContainerWheel = () => {
+        cancelLongPress();
+      };
+
+      container.addEventListener('pointerdown', onContainerPointerDown, {
+        passive: true,
+      });
+      container.addEventListener('pointermove', onContainerPointerMove, {
+        passive: true,
+      });
+      container.addEventListener('pointerup', onContainerPointerEnd, {
+        passive: true,
+      });
+      container.addEventListener('pointercancel', onContainerPointerEnd, {
+        passive: true,
+      });
+      container.addEventListener('wheel', onContainerWheel, { passive: true });
+
       setMapReady(true);
       syncProjectedGeometry(instance);
+
+      return () => {
+        disposed = true;
+        cancelLongPress();
+        resizeObserver?.disconnect();
+        if (resizeRafId !== null) {
+          window.cancelAnimationFrame(resizeRafId);
+          resizeRafId = null;
+        }
+        container.removeEventListener('pointerdown', onContainerPointerDown);
+        container.removeEventListener('pointermove', onContainerPointerMove);
+        container.removeEventListener('pointerup', onContainerPointerEnd);
+        container.removeEventListener('pointercancel', onContainerPointerEnd);
+        container.removeEventListener('wheel', onContainerWheel);
+        if (moveRafRef.current !== null) {
+          window.cancelAnimationFrame(moveRafRef.current);
+          moveRafRef.current = null;
+        }
+        inspectedMarkerRef.current?.remove();
+        inspectedMarkerRef.current = null;
+        locationMarkerRef.current?.remove();
+        locationMarkerRef.current = null;
+        accuracyMarkerRef.current?.remove();
+        accuracyMarkerRef.current = null;
+        accuracyRingElRef.current = null;
+        mapRef.current = null;
+        setMapReady(false);
+        map?.remove();
+      };
     } catch (error) {
       setStatus('unavailable');
       setErrorMessage(
@@ -894,6 +1064,8 @@ export function MapCanvas({
         window.cancelAnimationFrame(moveRafRef.current);
         moveRafRef.current = null;
       }
+      inspectedMarkerRef.current?.remove();
+      inspectedMarkerRef.current = null;
       locationMarkerRef.current?.remove();
       locationMarkerRef.current = null;
       accuracyMarkerRef.current?.remove();
@@ -1187,6 +1359,41 @@ export function MapCanvas({
       essential: true,
     });
   }, [pinFocusRequest, mapReady]);
+
+  // Render non-interactive crosshair marker at inspected WGS84 coordinates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !inspectedCoords) {
+      inspectedMarkerRef.current?.remove();
+      inspectedMarkerRef.current = null;
+      return;
+    }
+
+    const lngLat: [number, number] = [
+      inspectedCoords.longitude,
+      inspectedCoords.latitude,
+    ];
+
+    if (!inspectedMarkerRef.current) {
+      const el = document.createElement('div');
+      el.setAttribute('aria-hidden', 'true');
+      el.dataset.testid = 'main-map-inspection-marker';
+      el.className =
+        'pointer-events-none flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#FFFFFF] bg-[#202124]/65 shadow-[0_2px_10px_rgba(0,0,0,0.45)]';
+      const inner = document.createElement('span');
+      inner.className = 'h-2 w-2 rounded-full bg-[#FFFFFF]';
+      el.appendChild(inner);
+
+      inspectedMarkerRef.current = new MapLibreMarker({
+        element: el,
+        anchor: 'center',
+      })
+        .setLngLat(lngLat)
+        .addTo(map);
+    } else {
+      inspectedMarkerRef.current.setLngLat(lngLat);
+    }
+  }, [inspectedCoords, mapReady]);
 
   return (
     <div

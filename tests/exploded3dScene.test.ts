@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { computeFieldAnalytics } from '../src/services/analyticsEngine';
 import {
   aggregateNetworkStrengthPins,
+  buildFlat2dChevronVertices,
+  buildFlat2dRouteRibbonData,
   buildPuDistributionCylinders,
   computeDefaultOrbitCameraConfig,
   computeExpandedLayerCameraConfig,
@@ -345,3 +347,48 @@ test('computeExpandedLayerCameraConfig centers on the active layer slab with val
   assert.ok(portraitDist > landscapeDist);
 });
 
+test('buildFlat2dRouteRibbonData generates strictly planar 2D horizontal triangles with zero extrusion', () => {
+  const empty = buildFlat2dRouteRibbonData([{ x: 0, z: 0 }], 0.02, 0.018);
+  assert.equal(empty.positions.length, 0);
+  assert.equal(empty.normals.length, 0);
+
+  const ribbon = buildFlat2dRouteRibbonData(
+    [
+      { x: 0, z: 0 },
+      { x: 2, z: 0 },
+      { x: 2, z: 1.5 },
+    ],
+    0.02,
+    0.018,
+  );
+  // 2 segments * 2 triangles * 3 vertices * 3 floats = 36 floats
+  assert.equal(ribbon.positions.length, 36);
+  assert.equal(ribbon.normals.length, 36);
+  assert.equal(ribbon.y, 0.018);
+
+  for (let i = 0; i < ribbon.positions.length; i += 3) {
+    assert.ok(
+      Math.abs(ribbon.positions[i + 1] - 0.018) < 1e-6,
+      'Every ribbon vertex must lie strictly on planeY',
+    );
+    assert.equal(ribbon.normals[i], 0);
+    assert.equal(ribbon.normals[i + 1], 1);
+    assert.equal(ribbon.normals[i + 2], 0);
+  }
+});
+
+test('buildFlat2dChevronVertices generates flat directional triangle along exact segment heading', () => {
+  const zero = buildFlat2dChevronVertices(0, 0, 0, 0, 0.14, 0.05, 0.022);
+  assert.equal(zero.length, 0);
+
+  const chevron = buildFlat2dChevronVertices(1, 2, 1, 0, 0.2, 0.05, 0.022);
+  assert.equal(chevron.length, 9);
+  for (let i = 0; i < chevron.length; i += 3) {
+    assert.ok(Math.abs(chevron[i + 1] - 0.022) < 1e-6);
+  }
+  // Tip must point ahead along +X relative to the base
+  const tipX = chevron[0];
+  const baseAX = chevron[3];
+  const baseBX = chevron[6];
+  assert.ok(tipX > baseAX && tipX > baseBX);
+});

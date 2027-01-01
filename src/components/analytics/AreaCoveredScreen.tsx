@@ -48,6 +48,7 @@ import {
 } from '../../services/fieldPins';
 import {
   inspectGeographicLocation,
+  queryTileLocationName,
   type GeographicInspectionResult,
 } from '../../services/geographicInspection';
 import type { SessionRouteGeoJson } from '../../services/gpsRecording';
@@ -64,6 +65,7 @@ import { resolveAreaCoveredMapStyleSpec } from '../../services/mapProvider';
 import type { NetworkStrengthGeoJson } from '../../services/networkMonitoring';
 import type { ScreenPoint, SpatialGeoBounds } from '../../services/spatialLayers';
 import { readStoredUiTheme, type UiTheme } from '../../theme/tokens';
+import { GeographicInspectionSheet } from '../map';
 import { FloatingSurface } from '../ui';
 import { Exploded3DViewport } from './Exploded3DViewport';
 import { ExplodedInspectionOverlay } from './ExplodedInspectionOverlay';
@@ -230,39 +232,6 @@ function MapStyleMiniSwatch({ styleId }: { styleId: AreaCoveredMapStyleId }) {
       <circle cx="19" cy="15" r="2.2" fill="#FBBC04" />
     </svg>
   );
-}
-
-function queryTileLocationName(
-  map: MapLibreMap,
-  point: [number, number],
-): string | null {
-  try {
-    const bbox: [[number, number], [number, number]] = [
-      [point[0] - 14, point[1] - 14],
-      [point[0] + 14, point[1] + 14],
-    ];
-    const features = map.queryRenderedFeatures(bbox);
-    for (const feature of features) {
-      const sourceLayer =
-        typeof feature.sourceLayer === 'string' ? feature.sourceLayer : '';
-      if (
-        sourceLayer !== 'place' &&
-        sourceLayer !== 'transportation_name' &&
-        sourceLayer !== 'poi' &&
-        sourceLayer !== 'water_name'
-      ) {
-        continue;
-      }
-      const props = feature.properties as Record<string, unknown> | undefined;
-      const nameCandidate = props?.['name:en'] ?? props?.name;
-      if (typeof nameCandidate === 'string' && nameCandidate.trim().length > 0) {
-        return nameCandidate.trim();
-      }
-    }
-  } catch {
-    // Ignore tile query failures gracefully
-  }
-  return null;
 }
 
 export function AreaCoveredScreen({
@@ -1820,8 +1789,9 @@ export function AreaCoveredScreen({
       analytics,
       renderedLocationName: inspectionTarget.locationName,
       zoom: currentZoom,
+      contextLabel: !explodedMode ? 'Area Covered' : undefined,
     });
-  }, [inspectionTarget, pulledLayerId, analytics, currentZoom]);
+  }, [inspectionTarget, pulledLayerId, analytics, currentZoom, explodedMode]);
 
   const fallbackFilterClass =
     mapStyle === 'terrain'
@@ -2035,6 +2005,20 @@ export function AreaCoveredScreen({
           />
         ) : null}
 
+        {/* Non-exploded Area Covered long-press crosshair marker */}
+        {!explodedMode && inspectionResult && inspectedScreenPoint ? (
+          <div
+            aria-hidden="true"
+            data-testid="area-covered-inspection-marker"
+            style={{
+              transform: `translate(${inspectedScreenPoint.x - 14}px, ${inspectedScreenPoint.y - 14}px)`,
+            }}
+            className="pointer-events-none absolute top-0 left-0 z-[15] flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#FFFFFF] bg-[#202124]/65 shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+          >
+            <span className="h-2 w-2 rounded-full bg-[#FFFFFF]" />
+          </div>
+        ) : null}
+
         {/* Ordinary Area Covered Floating Header (hidden when Full-Screen Exploded Mode is active) */}
         {!explodedMode ? (
           <header data-area-covered-header>
@@ -2085,6 +2069,19 @@ export function AreaCoveredScreen({
         />
       ) : (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center px-2 min-[412px]:px-3 safe-bottom-padding">
+          {/* Long-press WGS84 Inspection Sheet above Coverage Summary dock */}
+          <AnimatePresence>
+            {inspectionResult ? (
+              <GeographicInspectionSheet
+                key="area-covered-inspection-sheet"
+                inspectionResult={inspectionResult}
+                tone="adaptive"
+                onClose={() => setInspectionTarget(null)}
+                className="mb-2"
+              />
+            ) : null}
+          </AnimatePresence>
+
           {/* Status / Error / Selection / Heat Empty Chip Row above Dock */}
           {liveMapState === 'loading' ||
           liveMapState === 'fallback' ||

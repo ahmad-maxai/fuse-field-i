@@ -41,7 +41,9 @@ import {
   AreaCoveredScreen,
   SessionAnalyticsOverlay,
 } from './components/analytics';
+import { inspectGeographicLocation } from './services/geographicInspection';
 import {
+  GeographicInspectionSheet,
   HouseClusterInspectionCard,
   LocationStatusPill,
   MapCanvas,
@@ -256,6 +258,11 @@ export default function App() {
     longitude: number;
   } | null>(null);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [mainMapInspectionTarget, setMainMapInspectionTarget] = useState<{
+    latitude: number;
+    longitude: number;
+    locationName: string | null;
+  } | null>(null);
 
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
   const [quickCaptureSessionId, setQuickCaptureSessionId] = useState<
@@ -364,6 +371,88 @@ export default function App() {
       sessionsNowMs,
     ],
   );
+
+  // Main Map always displays all-time, unfiltered session records — keep its inspection dataset aligned
+  const mainMapAnalytics = useMemo(() => {
+    if (
+      analyticsTimeRange === 'all-time' &&
+      analyticsSessionFilterId === 'all'
+    ) {
+      return analyticsData;
+    }
+    return computeFieldAnalytics({
+      sessions,
+      samplesBySession,
+      pins,
+      puObservations,
+      networkMeasurements,
+      recordingStatusBySession,
+      groupingRadiusMeters,
+      maxAccuracyMeters: houseClusterMaxAccuracyMeters,
+      filter: {
+        timeRange: 'all-time',
+        sessionId: 'all',
+      },
+      nowMs: sessionsNowMs,
+    });
+  }, [
+    analyticsData,
+    analyticsTimeRange,
+    analyticsSessionFilterId,
+    sessions,
+    samplesBySession,
+    pins,
+    puObservations,
+    networkMeasurements,
+    recordingStatusBySession,
+    groupingRadiusMeters,
+    houseClusterMaxAccuracyMeters,
+    sessionsNowMs,
+  ]);
+
+  const mainMapInspectionResult = useMemo(() => {
+    if (!mainMapInspectionTarget) return null;
+    return inspectGeographicLocation({
+      latitude: mainMapInspectionTarget.latitude,
+      longitude: mainMapInspectionTarget.longitude,
+      activeLayerId: 'all',
+      analytics: mainMapAnalytics,
+      renderedLocationName: mainMapInspectionTarget.locationName,
+      zoom: camera.zoom,
+      contextLabel: 'Main Map',
+    });
+  }, [mainMapInspectionTarget, mainMapAnalytics, camera.zoom]);
+
+  const handleMainMapLongPress = useCallback(
+    (info: {
+      latitude: number;
+      longitude: number;
+      locationName: string | null;
+    }) => {
+      setSelectedNetworkId(null);
+      setSelectedHouseClusterId(null);
+      setMainMapInspectionTarget(info);
+    },
+    [setSelectedHouseClusterId],
+  );
+
+  // Clear Main Map inspection when entering pin pick mode or pressing Escape
+  useEffect(() => {
+    if (isPickingMapLocation || activeDestination !== 'map') {
+      setMainMapInspectionTarget(null);
+    }
+  }, [isPickingMapLocation, activeDestination]);
+
+  useEffect(() => {
+    if (!mainMapInspectionTarget) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMainMapInspectionTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mainMapInspectionTarget]);
 
   // Clear stale session filter if that session no longer exists
   useEffect(() => {
@@ -823,6 +912,12 @@ export default function App() {
           onSelectHouseCluster={handleSelectHouseCluster}
           isPickingLocation={isPickingMapLocation}
           onPickLocation={handleMapPickLocation}
+          inspectedCoords={
+            activeDestination === 'map' && !isPickingMapLocation
+              ? mainMapInspectionTarget
+              : null
+          }
+          onLongPressLocation={handleMainMapLongPress}
         />
 
         {isPickingMapLocation ? (
@@ -1019,6 +1114,22 @@ export default function App() {
                 onClose={() => setSelectedHouseClusterId(null)}
               />
             ) : null}
+
+            <AnimatePresence>
+              {activeDestination === 'map' &&
+              !isPickingMapLocation &&
+              mainMapInspectionTarget &&
+              mainMapInspectionResult ? (
+                <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--safe-bottom)+176px)] z-30 flex justify-center px-3">
+                  <GeographicInspectionSheet
+                    key="main-map-inspection-sheet"
+                    inspectionResult={mainMapInspectionResult}
+                    tone="adaptive"
+                    onClose={() => setMainMapInspectionTarget(null)}
+                  />
+                </div>
+              ) : null}
+            </AnimatePresence>
 
             <DestinationShellPanel
               activeDestination={activeDestination}

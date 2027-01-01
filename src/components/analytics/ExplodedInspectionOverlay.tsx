@@ -1,14 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
-  Check,
   ChevronDown,
-  Copy,
   Eye,
   EyeOff,
   Layers,
-  MapPin,
   Maximize2,
   RotateCcw,
   X,
@@ -19,6 +16,7 @@ import {
 } from '../../data/mapVisualConfig';
 import type { GeographicInspectionResult } from '../../services/geographicInspection';
 import type { ScreenPoint } from '../../services/spatialLayers';
+import { GeographicInspectionSheet } from '../map/GeographicInspectionSheet';
 
 export interface ExplodedInspectionOverlayProps {
   pulledLayerId: ExplodedLayerId | null;
@@ -37,48 +35,7 @@ export interface ExplodedInspectionOverlayProps {
   onClearInspection: () => void;
 }
 
-type CopyActionKind = 'lat' | 'lng' | 'pair';
 
-async function copyTextSafe(value: string): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return true;
-    } catch {
-      // Fallback below
-    }
-  }
-  if (typeof document === 'undefined') return false;
-  try {
-    const el = document.createElement('textarea');
-    el.value = value;
-    el.setAttribute('readonly', '');
-    el.style.position = 'fixed';
-    el.style.opacity = '0';
-    el.style.pointerEvents = 'none';
-    document.body.appendChild(el);
-    el.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(el);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-function formatInspectionTimestamp(timestampMs: number | null): string | null {
-  if (timestampMs === null || !Number.isFinite(timestampMs)) return null;
-  try {
-    return new Date(timestampMs).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return null;
-  }
-}
 
 const COMPACT_LAYER_SHORT_LABELS: Record<ExplodedLayerId, string> = {
   'base-map': 'Base Map',
@@ -114,13 +71,6 @@ export function ExplodedInspectionOverlay({
   const shouldReduceMotion = useReducedMotion();
   // Keep stack list compact by default so the 3D scene occupies maximum viewport space
   const [stackDrawerExpanded, setStackDrawerExpanded] = useState(false);
-  const [copiedKind, setCopiedKind] = useState<CopyActionKind | null>(null);
-
-  useEffect(() => {
-    if (!copiedKind) return;
-    const timer = window.setTimeout(() => setCopiedKind(null), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copiedKind]);
 
   const activeLayerDef = pulledLayerId
     ? APPROVED_EXPLODED_LAYER_DEFINITIONS.find((l) => l.id === pulledLayerId) ??
@@ -138,19 +88,7 @@ export function ExplodedInspectionOverlay({
     (l) => layerVisibility[l.id],
   ).length;
 
-  async function handleCopy(kind: CopyActionKind) {
-    if (!inspectionResult) return;
-    const text =
-      kind === 'lat'
-        ? inspectionResult.formattedLatitude
-        : kind === 'lng'
-          ? inspectionResult.formattedLongitude
-          : inspectionResult.formattedPair;
-    const ok = await copyTextSafe(text);
-    if (ok) {
-      setCopiedKind(kind);
-    }
-  }
+
 
   const transition = shouldReduceMotion
     ? { duration: 0.06 }
@@ -226,177 +164,12 @@ export function ExplodedInspectionOverlay({
         {/* Long-Press Geographic & Feature Inspection Sheet */}
         <AnimatePresence>
           {inspectionResult ? (
-            <motion.section
+            <GeographicInspectionSheet
               key="geographic-inspection-card"
-              data-testid="geographic-inspection-panel"
-              aria-label="Geographic Location Inspection"
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: 12, scale: 0.985 }
-              }
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: 8, scale: 0.985 }
-              }
-              transition={transition}
-              className="squircle-panel pointer-events-auto w-full max-w-[480px] overflow-hidden border border-[rgba(255,255,255,0.12)] bg-[#303134] px-3.5 py-3 text-[#E8EAED] shadow-[0_8px_22px_rgba(0,0,0,0.42)]"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <MapPin
-                      className="h-3.5 w-3.5 shrink-0 text-[#E8EAED]/75"
-                      strokeWidth={1.9}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-[11.5px] font-medium text-[#E8EAED]/75">
-                      {inspectionResult.feature
-                        ? `${inspectionResult.feature.layerName} · ${inspectionResult.feature.featureKindLabel}`
-                        : `${inspectionResult.activeLayerName} · Coordinates`}
-                    </span>
-                  </div>
-                  {inspectionResult.locationName ? (
-                    <p className="mt-0.5 truncate text-[14px] font-semibold text-[#E8EAED]">
-                      {inspectionResult.locationName}
-                    </p>
-                  ) : null}
-                </div>
-
-                <button
-                  type="button"
-                  aria-label="Close location inspection"
-                  onClick={onClearInspection}
-                  className="circle-control flex h-8 w-8 min-h-[32px] min-w-[32px] shrink-0 items-center justify-center border border-[rgba(255,255,255,0.12)] bg-[#3C4043] text-[#E8EAED] hover:bg-[#5F6368]"
-                >
-                  <X className="h-4 w-4" strokeWidth={2} />
-                </button>
-              </div>
-
-              <div className="mt-2.5 grid grid-cols-2 divide-x divide-[rgba(255,255,255,0.12)] border-y border-[rgba(255,255,255,0.12)] py-2">
-                <div className="pr-3">
-                  <p className="text-[10.5px] text-[#E8EAED]/65">
-                    Latitude (WGS84)
-                  </p>
-                  <p
-                    data-testid="inspected-lat"
-                    className="font-mono-tabular mt-0.5 text-[13.5px] font-semibold text-[#E8EAED]"
-                  >
-                    {inspectionResult.formattedLatitude}
-                  </p>
-                </div>
-                <div className="pl-3">
-                  <p className="text-[10.5px] text-[#E8EAED]/65">
-                    Longitude (WGS84)
-                  </p>
-                  <p
-                    data-testid="inspected-lng"
-                    className="font-mono-tabular mt-0.5 text-[13.5px] font-semibold text-[#E8EAED]"
-                  >
-                    {inspectionResult.formattedLongitude}
-                  </p>
-                </div>
-              </div>
-
-              {inspectionResult.feature ? (
-                <div className="mt-2 space-y-1 text-[12px]">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[#E8EAED]/65">
-                      {inspectionResult.feature.primaryMetricLabel}
-                    </span>
-                    <span className="text-right font-semibold text-[#E8EAED]">
-                      {inspectionResult.feature.primaryMetricValue}
-                    </span>
-                  </div>
-                  <p className="text-[11px] leading-snug text-[#E8EAED]/72">
-                    {[
-                      formatInspectionTimestamp(
-                        inspectionResult.feature.recordedAt,
-                      ),
-                      inspectionResult.feature.sessionName
-                        ? `Session: ${inspectionResult.feature.sessionName}`
-                        : null,
-                      inspectionResult.feature.gpsAccuracyMeters !== null
-                        ? `GPS ±${Math.round(inspectionResult.feature.gpsAccuracyMeters)} m`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'Recorded field observation'}
-                  </p>
-                  {inspectionResult.feature.secondaryDetail ? (
-                    <p className="text-[11px] leading-snug text-[#E8EAED]/68">
-                      {inspectionResult.feature.secondaryDetail}
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <p
-                  data-testid="inspection-empty-feature"
-                  className="mt-2 text-[11.5px] leading-snug text-[#E8EAED]/72"
-                >
-                  {inspectionResult.emptyReason ??
-                    'No recorded feature found at this location.'}
-                </p>
-              )}
-
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  data-testid="copy-lat-btn"
-                  onClick={() => {
-                    void handleCopy('lat');
-                  }}
-                  className="flex min-h-[38px] items-center justify-center gap-1 rounded-[10px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2 text-[11px] font-medium text-[#E8EAED] transition-colors hover:bg-[#5F6368] focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
-                >
-                  {copiedKind === 'lat' ? (
-                    <Check className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {copiedKind === 'lat' ? 'Copied' : 'Copy Lat'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="copy-lng-btn"
-                  onClick={() => {
-                    void handleCopy('lng');
-                  }}
-                  className="flex min-h-[38px] items-center justify-center gap-1 rounded-[10px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2 text-[11px] font-medium text-[#E8EAED] transition-colors hover:bg-[#5F6368] focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
-                >
-                  {copiedKind === 'lng' ? (
-                    <Check className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {copiedKind === 'lng' ? 'Copied' : 'Copy Lng'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="copy-pair-btn"
-                  onClick={() => {
-                    void handleCopy('pair');
-                  }}
-                  className="flex min-h-[38px] items-center justify-center gap-1 rounded-[10px] border border-[rgba(255,255,255,0.12)] bg-[#3C4043] px-2 text-[11px] font-medium text-[#E8EAED] transition-colors hover:bg-[#5F6368] focus-visible:outline-2 focus-visible:outline-[#E8EAED]"
-                >
-                  {copiedKind === 'pair' ? (
-                    <Check className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {copiedKind === 'pair' ? 'Copied' : 'Copy Pair'}
-                  </span>
-                </button>
-              </div>
-            </motion.section>
+              inspectionResult={inspectionResult}
+              onClose={onClearInspection}
+              tone="dark"
+            />
           ) : null}
         </AnimatePresence>
 

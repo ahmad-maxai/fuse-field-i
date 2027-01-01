@@ -101,13 +101,31 @@ export function useHouseClusters({
     setGroupingRadiusMetersState(radiusMeters);
   }, []);
 
+  const mergedObservations = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: PotentialUsersObservation[] = [];
+    for (const obs of observations) {
+      if (!seen.has(obs.id)) {
+        seen.add(obs.id);
+        merged.push(obs);
+      }
+    }
+    for (const pin of pins) {
+      if (pin.puObservation && !seen.has(pin.puObservation.id)) {
+        seen.add(pin.puObservation.id);
+        merged.push(pin.puObservation);
+      }
+    }
+    return merged;
+  }, [observations, pins]);
+
   const aggregationResult = useMemo(
     () =>
-      aggregateHouseClusters(observations, {
+      aggregateHouseClusters(mergedObservations, {
         groupingRadiusMeters,
         maxAccuracyMeters: initialMaxAccuracyMeters,
       }),
-    [observations, groupingRadiusMeters, initialMaxAccuracyMeters],
+    [mergedObservations, groupingRadiusMeters, initialMaxAccuracyMeters],
   );
 
   const houseClustersGeoJson = useMemo(

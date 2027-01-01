@@ -91,8 +91,57 @@ function pointToSegmentDistanceMeters(
   return haversineDistanceMeters(targetLat, targetLng, projLat, projLng);
 }
 
-function resolveLayerLabel(layerId: ExplodedLayerId | 'all'): string {
-  if (layerId === 'all') return 'Exploded Stack';
+export interface TileQueryableMap {
+  queryRenderedFeatures: (
+    bbox: [[number, number], [number, number]],
+  ) => Array<{
+    sourceLayer?: string;
+    properties?: Record<string, unknown> | null;
+  }>;
+}
+
+/**
+ * Shared tile feature label lookup used by Main Map and Area Covered long-press inspection.
+ * Returns null honestly when no rendered place/road/POI/water name is present beneath the press.
+ */
+export function queryTileLocationName(
+  map: TileQueryableMap,
+  point: [number, number],
+): string | null {
+  try {
+    const bbox: [[number, number], [number, number]] = [
+      [point[0] - 14, point[1] - 14],
+      [point[0] + 14, point[1] + 14],
+    ];
+    const features = map.queryRenderedFeatures(bbox);
+    for (const feature of features) {
+      const sourceLayer =
+        typeof feature.sourceLayer === 'string' ? feature.sourceLayer : '';
+      if (
+        sourceLayer !== 'place' &&
+        sourceLayer !== 'transportation_name' &&
+        sourceLayer !== 'poi' &&
+        sourceLayer !== 'water_name'
+      ) {
+        continue;
+      }
+      const props = feature.properties ?? undefined;
+      const nameCandidate = props?.['name:en'] ?? props?.name;
+      if (typeof nameCandidate === 'string' && nameCandidate.trim().length > 0) {
+        return nameCandidate.trim();
+      }
+    }
+  } catch {
+    // Ignore tile query failures gracefully
+  }
+  return null;
+}
+
+function resolveLayerLabel(
+  layerId: ExplodedLayerId | 'all',
+  contextLabel?: string,
+): string {
+  if (layerId === 'all') return contextLabel?.trim() || 'Exploded Stack';
   return (
     APPROVED_EXPLODED_LAYER_DEFINITIONS.find((l) => l.id === layerId)?.label ??
     layerId
@@ -452,6 +501,7 @@ export function inspectGeographicLocation({
   analytics,
   renderedLocationName = null,
   zoom = 15,
+  contextLabel,
 }: {
   latitude: number;
   longitude: number;
@@ -459,6 +509,7 @@ export function inspectGeographicLocation({
   analytics: AnalyticsComputationResult;
   renderedLocationName?: string | null;
   zoom?: number;
+  contextLabel?: string;
 }): GeographicInspectionResult {
   const maxDistanceMeters = computeInspectionSearchRadiusMeters(zoom);
   const sessionNames = buildSessionNameMap(analytics);
@@ -578,7 +629,7 @@ export function inspectGeographicLocation({
     formattedPair: formatWgs84CoordinatePair(latitude, longitude, 6),
     locationName: trimmedName,
     activeLayerId,
-    activeLayerName: resolveLayerLabel(activeLayerId),
+    activeLayerName: resolveLayerLabel(activeLayerId, contextLabel),
     feature,
     emptyReason,
   };

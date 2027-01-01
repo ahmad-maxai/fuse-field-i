@@ -15,6 +15,8 @@ import {
 } from '../../data/mapVisualConfig';
 import {
   aggregateNetworkStrengthPins,
+  buildFlat2dChevronVertices,
+  buildFlat2dRouteRibbonData,
   buildPuDistributionCylinders,
   computeDefaultOrbitCameraConfig,
   computeExpandedLayerCameraConfig,
@@ -1094,40 +1096,48 @@ export function Exploded3DViewport({
 
     function buildLayer03WhiteRoutes(
       container: THREE.Group,
-      grid: TerrainElevationGrid,
+      _grid: TerrainElevationGrid,
       b: SpatialGeoBounds,
       w: number,
       d: number,
-      amp: number,
+      _amp: number,
     ) {
       const geo = routesGeoJsonRef.current;
       if (geo.features.length === 0) return;
 
-      const whiteMat = new THREE.MeshStandardMaterial({
+      // Layer 03 routes stay strictly 2D planar on the separated Routes layer slab (zero extrusion / zero tubes)
+      const ROUTE_PLANE_Y = 0.018;
+      const CHEVRON_Y = 0.022;
+      const MARKER_Y = 0.024;
+
+      const whiteFlatMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
-        emissive: 0xe2e8f0,
-        emissiveIntensity: 0.42,
-        roughness: 0.25,
-        metalness: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false,
       });
-      const interruptedMat = new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1,
-        emissive: 0x94a3b8,
-        emissiveIntensity: 0.28,
-        roughness: 0.35,
+      const interruptedFlatMat = new THREE.MeshBasicMaterial({
+        color: 0xe2e8f0,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
       });
-      const arrowGeo = new THREE.ConeGeometry(0.068, 0.16, 10);
-      const startMat = new THREE.MeshStandardMaterial({
+      const startDiscMat = new THREE.MeshBasicMaterial({
         color: 0x22c55e,
-        emissive: 0x16a34a,
-        emissiveIntensity: 0.38,
-        roughness: 0.3,
+        side: THREE.DoubleSide,
+        depthWrite: false,
       });
-      const endMat = new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        roughness: 0.25,
+      const endDiscMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const endRingMat = new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+        depthWrite: false,
       });
 
       for (const feature of geo.features) {
@@ -1135,68 +1145,153 @@ export function Exploded3DViewport({
         const coords = feature.geometry.coordinates;
         if (coords.length < 2) continue;
 
-        const pts: THREE.Vector3[] = [];
+        // Preserve exact recorded WGS84 [lng, lat] vertices without spline rounding
+        const ptsXZ: { x: number; z: number }[] = [];
         for (const [lng, lat] of coords) {
           const xz = geoToWorldXZ(lng, lat, b, w, d);
-          const y = sampleWorldTerrainY(grid, xz.u, xz.v, amp) + 0.048;
-          const next = new THREE.Vector3(xz.x, y, xz.z);
           if (
-            pts.length === 0 ||
-            pts[pts.length - 1].distanceToSquared(next) > 0.0004
+            ptsXZ.length === 0 ||
+            Math.hypot(
+              xz.x - ptsXZ[ptsXZ.length - 1].x,
+              xz.z - ptsXZ[ptsXZ.length - 1].z,
+            ) > 0.008
           ) {
-            pts.push(next);
+            ptsXZ.push({ x: xz.x, z: xz.z });
           }
         }
-        if (pts.length < 2) continue;
+        if (ptsXZ.length < 2) continue;
 
         const isInterrupted = Boolean(feature.properties.interrupted);
-        const radius = feature.properties.isFocused ? 0.042 : 0.032;
+        const halfWidth = feature.properties.isFocused ? 0.024 : 0.017;
 
         if (isInterrupted) {
-          // Keep interrupted GPS segments visually dashed without bridging gaps
-          for (let i = 1; i < pts.length; i++) {
-            const segCurve = new THREE.LineCurve3(pts[i - 1], pts[i]);
-            const segGeo = new THREE.TubeGeometry(segCurve, 2, radius * 0.85, 6, false);
-            const segMesh = new THREE.Mesh(segGeo, interruptedMat);
-            container.add(segMesh);
+          // Flat dashed segments without bridging across recording gaps
+          for (let i = 1; i < ptsXZ.length; i += 1) {
+            const a = ptsXZ[i - 1];
+            const bPt = ptsXZ[i];
+            const dx = bPt.x - a.x;
+            const dz = bPt.z - a.z;
+            const segLen = Math.hypot(dx, dz);
+            if (segLen < 0.01) continue;
+            const dashLen = 0.14;
+            const gapLen = 0.11;
+            const stride = dashLen + gapLen;
+            for (let dist = 0; dist < segLen; dist += stride) {
+              const t0 = dist / segLen;
+              const t1 = Math.min(1, (dist + dashLen) / segLen);
+              const ribbon = buildFlat2dRouteRibbonData(
+                [
+                  { x: a.x + dx * t0, z: a.z + dz * t0 },
+                  { x: a.x + dx * t1, z: a.z + dz * t1 },
+                ],
+                halfWidth * 0.9,
+                ROUTE_PLANE_Y,
+              );
+              if (ribbon.positions.length === 0) continue;
+              const dashGeo = new THREE.BufferGeometry();
+              dashGeo.setAttribute(
+                'position',
+                new THREE.BufferAttribute(ribbon.positions, 3),
+              );
+              dashGeo.setAttribute(
+                'normal',
+                new THREE.BufferAttribute(ribbon.normals, 3),
+              );
+              container.add(new THREE.Mesh(dashGeo, interruptedFlatMat));
+            }
           }
         } else {
-          const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.25);
-          const tubularSegments = Math.min(180, Math.max(16, pts.length * 4));
-          const tubeGeo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
-          const tubeMesh = new THREE.Mesh(tubeGeo, whiteMat);
-          container.add(tubeMesh);
+          const ribbon = buildFlat2dRouteRibbonData(
+            ptsXZ,
+            halfWidth,
+            ROUTE_PLANE_Y,
+          );
+          if (ribbon.positions.length > 0) {
+            const ribbonGeo = new THREE.BufferGeometry();
+            ribbonGeo.setAttribute(
+              'position',
+              new THREE.BufferAttribute(ribbon.positions, 3),
+            );
+            ribbonGeo.setAttribute(
+              'normal',
+              new THREE.BufferAttribute(ribbon.normals, 3),
+            );
+            container.add(new THREE.Mesh(ribbonGeo, whiteFlatMat));
+          }
 
-          // Place crisp white directional cones along path tangents
-          const curveLen = curve.getLength();
-          const arrowCount = Math.max(1, Math.min(5, Math.floor(curveLen / 1.9)));
-          for (let a = 1; a <= arrowCount; a++) {
-            const t = Math.min(0.92, a / (arrowCount + 1));
-            const pos = curve.getPointAt(t);
-            curve.getTangentAt(t, _tangent);
-            const cone = new THREE.Mesh(arrowGeo, whiteMat);
-            cone.position.copy(pos);
-            _quat.setFromUnitVectors(_vec3Up, _tangent.normalize());
-            cone.quaternion.copy(_quat);
-            container.add(cone);
+          // Crisp flat 2D directional chevrons lying flush along true segment headings
+          let cumulativeLen = 0;
+          const totalLen = ptsXZ.reduce((acc, pt, idx) => {
+            if (idx === 0) return 0;
+            return acc + Math.hypot(pt.x - ptsXZ[idx - 1].x, pt.z - ptsXZ[idx - 1].z);
+          }, 0);
+          const spacing = Math.max(1.35, totalLen / 5);
+          let nextArrowAt = spacing * 0.5;
+          let placedArrows = 0;
+
+          for (let i = 1; i < ptsXZ.length && placedArrows < 5; i += 1) {
+            const a = ptsXZ[i - 1];
+            const bPt = ptsXZ[i];
+            const dx = bPt.x - a.x;
+            const dz = bPt.z - a.z;
+            const segLen = Math.hypot(dx, dz);
+            if (segLen < 0.02) continue;
+
+            while (nextArrowAt <= cumulativeLen + segLen && placedArrows < 5) {
+              const localT = (nextArrowAt - cumulativeLen) / segLen;
+              const ox = a.x + dx * localT;
+              const oz = a.z + dz * localT;
+              const verts = buildFlat2dChevronVertices(
+                ox,
+                oz,
+                dx,
+                dz,
+                0.15,
+                0.06,
+                CHEVRON_Y,
+              );
+              if (verts.length > 0) {
+                const arrowGeo = new THREE.BufferGeometry();
+                arrowGeo.setAttribute(
+                  'position',
+                  new THREE.BufferAttribute(verts, 3),
+                );
+                arrowGeo.computeVertexNormals();
+                container.add(new THREE.Mesh(arrowGeo, whiteFlatMat));
+                placedArrows += 1;
+              }
+              nextArrowAt += spacing;
+            }
+            cumulativeLen += segLen;
           }
         }
       }
 
-      // Crisp start/end markers resting on terrain surface
-      const markerGeo = new THREE.SphereGeometry(0.068, 12, 12);
+      // Flat 2D circular start/end/single route markers on the Routes plane
+      const startDiscGeo = new THREE.CircleGeometry(0.056, 16);
+      startDiscGeo.rotateX(-Math.PI / 2);
+      const endDiscGeo = new THREE.CircleGeometry(0.052, 16);
+      endDiscGeo.rotateX(-Math.PI / 2);
+      const endRingGeo = new THREE.RingGeometry(0.05, 0.072, 18);
+      endRingGeo.rotateX(-Math.PI / 2);
+
       for (const feature of geo.features) {
         if (feature.geometry.type !== 'Point') continue;
         const [lng, lat] = feature.geometry.coordinates;
         const xz = geoToWorldXZ(lng, lat, b, w, d);
-        const y = sampleWorldTerrainY(grid, xz.u, xz.v, amp) + 0.055;
         const kind = 'kind' in feature.properties ? feature.properties.kind : 'single';
-        const marker = new THREE.Mesh(
-          markerGeo,
-          kind === 'start' ? startMat : endMat,
-        );
-        marker.position.set(xz.x, y, xz.z);
-        container.add(marker);
+        if (kind === 'start') {
+          const disc = new THREE.Mesh(startDiscGeo, startDiscMat);
+          disc.position.set(xz.x, MARKER_Y, xz.z);
+          container.add(disc);
+        } else {
+          const ring = new THREE.Mesh(endRingGeo, endRingMat);
+          ring.position.set(xz.x, MARKER_Y - 0.001, xz.z);
+          container.add(ring);
+          const disc = new THREE.Mesh(endDiscGeo, endDiscMat);
+          disc.position.set(xz.x, MARKER_Y, xz.z);
+          container.add(disc);
+        }
       }
     }
 
@@ -1313,8 +1408,10 @@ export function Exploded3DViewport({
         disposeObjectTree(terrainGrp);
         disposeObjectTree(dataGrp);
 
-        // Shared sculpted 3D terrain mesh displaced from DEM elevation grid
-        const surfGeo = buildDisplacedTerrainSurfaceGeometry(grid, w, d, amp);
+        // Layer 03 (Routes) remains strictly planar 2D for distortion-free GPS line alignment;
+        // other layers share the sculpted 3D DEM terrain mesh with identical WGS84 bounds.
+        const layerAmp = def.id === 'routes' ? 0 : amp;
+        const surfGeo = buildDisplacedTerrainSurfaceGeometry(grid, w, d, layerAmp);
         const surfMesh = new THREE.Mesh(surfGeo, layerTopMats[def.id]);
         surfMesh.receiveShadow = !isSoftwareGl;
         surfMesh.castShadow = !isSoftwareGl && def.id !== 'base-map';
@@ -1327,27 +1424,27 @@ export function Exploded3DViewport({
           grid,
           w,
           d,
-          amp,
-          TERRAIN_SKIRT_DEPTH,
+          layerAmp,
+          def.id === 'routes' ? 0.045 : TERRAIN_SKIRT_DEPTH,
           def.id === 'base-map',
         );
         const skirtMesh = new THREE.Mesh(skirtGeo, layerSkirtMats[def.id]);
         terrainGrp.add(skirtMesh);
 
-        // Fine perimeter edge highlight following the actual displaced ridge profile
-        const rimGeo = buildPerimeterRimGeometry(grid, w, d, amp, 0.008);
+        // Fine perimeter edge highlight following the actual surface profile
+        const rimGeo = buildPerimeterRimGeometry(grid, w, d, layerAmp, 0.008);
         const rimLine = new THREE.LineLoop(rimGeo, layerRimMats[def.id]);
         terrainGrp.add(rimLine);
 
-        // Layer-specific 3D spatial features anchored directly on `terrainY`
+        // Layer-specific spatial features anchored directly on their layer surface
         if (def.id === 'users-per-neighbourhood') {
-          buildLayer02PuCylinders(dataGrp, grid, b, w, d, amp);
+          buildLayer02PuCylinders(dataGrp, grid, b, w, d, layerAmp);
         } else if (def.id === 'routes') {
-          buildLayer03WhiteRoutes(dataGrp, grid, b, w, d, amp);
+          buildLayer03WhiteRoutes(dataGrp, grid, b, w, d, 0);
         } else if (def.id === 'network-strength') {
-          buildLayer04NetworkPins(dataGrp, grid, b, w, d, amp);
+          buildLayer04NetworkPins(dataGrp, grid, b, w, d, layerAmp);
         } else if (def.id === 'house-clusters') {
-          buildLayer05ClusterRings(dataGrp, grid, b, w, d, amp);
+          buildLayer05ClusterRings(dataGrp, grid, b, w, d, layerAmp);
         }
       });
 
@@ -1437,9 +1534,10 @@ export function Exploded3DViewport({
       const baseY = expandedId ? layerY[expandedId] ?? 0 : 0;
       const grid = terrainGridRef.current;
       const amp = computeTerrainReliefAmplitude(grid);
-      const reliefY = expandedId
-        ? sampleWorldTerrainY(grid, xz.u, xz.v, amp)
-        : 0;
+      const reliefY =
+        expandedId && expandedId !== 'routes'
+          ? sampleWorldTerrainY(grid, xz.u, xz.v, amp)
+          : 0;
       inspectionGroup.position.set(xz.x, baseY + reliefY, xz.z);
       inspectionGroup.visible = true;
       requestRender();
@@ -2008,6 +2106,7 @@ export function Exploded3DViewport({
       _raycaster.setFromCamera(_ndc, handles.camera);
 
       const expandedId = expandedLayerIdRef.current;
+      handles.camera.updateMatrixWorld();
       const visiblePickMeshes = handles.pickMeshes.filter((mesh) => {
         const lid = mesh.userData.layerId as ExplodedLayerId | undefined;
         if (!lid) return false;
@@ -2015,6 +2114,9 @@ export function Exploded3DViewport({
           ? lid === expandedId
           : layerVisibilityRef.current[lid];
       });
+      for (const mesh of visiblePickMeshes) {
+        mesh.parent?.updateMatrixWorld(true);
+      }
       const hits = _raycaster.intersectObjects(visiblePickMeshes, false);
 
       if (hits.length > 0) {

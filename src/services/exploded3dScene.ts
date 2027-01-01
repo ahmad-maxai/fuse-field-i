@@ -590,3 +590,106 @@ export function aggregateNetworkStrengthPins(
   pins.sort((a, b) => a.cellKey.localeCompare(b.cellKey));
   return pins;
 }
+
+export interface Flat2dRouteRibbonData {
+  positions: Float32Array;
+  normals: Float32Array;
+  y: number;
+}
+
+/**
+ * Generates a strictly planar 2D horizontal line ribbon (zero vertical extrusion,
+ * constant Y across every vertex, upward normal [0, 1, 0]) from exact recorded
+ * world (x, z) route vertices without spline smoothing or gap bridging.
+ */
+export function buildFlat2dRouteRibbonData(
+  pointsXZ: readonly { x: number; z: number }[],
+  halfWidth: number,
+  planeY: number,
+): Flat2dRouteRibbonData {
+  const segCount = Math.max(0, pointsXZ.length - 1);
+  if (segCount === 0 || !Number.isFinite(halfWidth) || halfWidth <= 0) {
+    return {
+      positions: new Float32Array(0),
+      normals: new Float32Array(0),
+      y: planeY,
+    };
+  }
+
+  const posOut: number[] = [];
+  const normOut: number[] = [];
+
+  for (let i = 0; i < segCount; i += 1) {
+    const a = pointsXZ[i];
+    const b = pointsXZ[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) continue;
+
+    // Perpendicular unit vector strictly in horizontal XZ plane
+    const nx = (-dz / len) * halfWidth;
+    const nz = (dx / len) * halfWidth;
+
+    const axL = a.x + nx;
+    const azL = a.z + nz;
+    const axR = a.x - nx;
+    const azR = a.z - nz;
+    const bxL = b.x + nx;
+    const bzL = b.z + nz;
+    const bxR = b.x - nx;
+    const bzR = b.z - nz;
+
+    // Two flat triangles lying strictly on y = planeY (zero thickness / zero extrusion)
+    posOut.push(
+      axL, planeY, azL,
+      axR, planeY, azR,
+      bxL, planeY, bzL,
+      axR, planeY, azR,
+      bxR, planeY, bzR,
+      bxL, planeY, bzL,
+    );
+    for (let v = 0; v < 6; v += 1) {
+      normOut.push(0, 1, 0);
+    }
+  }
+
+  return {
+    positions: new Float32Array(posOut),
+    normals: new Float32Array(normOut),
+    y: planeY,
+  };
+}
+
+/**
+ * Generates a strictly planar 2D directional chevron (flat triangle on y = planeY)
+ * pointing along normalized horizontal segment tangent (dirX, dirZ).
+ */
+export function buildFlat2dChevronVertices(
+  originX: number,
+  originZ: number,
+  dirX: number,
+  dirZ: number,
+  length: number,
+  halfWidth: number,
+  planeY: number,
+): Float32Array {
+  const len = Math.hypot(dirX, dirZ);
+  if (len < 1e-6) return new Float32Array(0);
+  const ux = dirX / len;
+  const uz = dirZ / len;
+  const px = -uz;
+  const pz = ux;
+
+  const tipX = originX + ux * length * 0.6;
+  const tipZ = originZ + uz * length * 0.6;
+  const baseX = originX - ux * length * 0.4;
+  const baseZ = originZ - uz * length * 0.4;
+
+  return new Float32Array([
+    tipX, planeY, tipZ,
+    baseX + px * halfWidth, planeY, baseZ + pz * halfWidth,
+    baseX - px * halfWidth, planeY, baseZ - pz * halfWidth,
+  ]);
+}
+

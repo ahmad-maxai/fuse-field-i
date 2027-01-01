@@ -12,8 +12,12 @@ import {
   formatWgs84Coord,
   formatWgs84CoordinatePair,
   inspectGeographicLocation,
+  queryTileLocationName,
 } from '../src/services/geographicInspection';
-import { createGpsSample } from '../src/services/gpsRecording';
+import {
+  buildSessionRouteGeoJson,
+  createGpsSample,
+} from '../src/services/gpsRecording';
 import { resolveAreaCoveredMapStyleSpec } from '../src/services/mapProvider';
 import { normalizeStoredNetworkMeasurement } from '../src/services/networkMonitoring';
 import {
@@ -269,4 +273,130 @@ test('inspectGeographicLocation returns honest per-layer matches, unverified P.U
     'No recorded field feature found at this location.',
   );
   assert.equal(emptyPoint.formattedPair, '9.500000, 7.800000');
+});
+
+test('inspectGeographicLocation respects contextLabel and queryTileLocationName returns honest names or null', () => {
+  const analytics = computeFieldAnalytics({
+    sessions: [],
+    samplesBySession: {},
+    pins: [],
+    networkMeasurements: [],
+    nowMs: 1_767_171_600_000,
+  });
+
+  const mainMapEmpty = inspectGeographicLocation({
+    latitude: 9.0765,
+    longitude: 7.3986,
+    activeLayerId: 'all',
+    analytics,
+    zoom: 15,
+    contextLabel: 'Main Map',
+  });
+  assert.equal(mainMapEmpty.activeLayerName, 'Main Map');
+  assert.equal(mainMapEmpty.feature, null);
+
+  const areaCoveredEmpty = inspectGeographicLocation({
+    latitude: 9.0765,
+    longitude: 7.3986,
+    activeLayerId: 'all',
+    analytics,
+    zoom: 15,
+    contextLabel: 'Area Covered',
+  });
+  assert.equal(areaCoveredEmpty.activeLayerName, 'Area Covered');
+
+  const hitMap = {
+    queryRenderedFeatures: () => [
+      { sourceLayer: 'building', properties: { name: 'Ignored Building' } },
+      { sourceLayer: 'place', properties: { 'name:en': 'Wuse II', name: 'Wuse' } },
+    ],
+  };
+  assert.equal(queryTileLocationName(hitMap, [100, 100]), 'Wuse II');
+
+  const emptyMap = {
+    queryRenderedFeatures: () => [],
+  };
+  assert.equal(queryTileLocationName(emptyMap, [100, 100]), null);
+});
+
+test('GeoJSON routes, analytics, and inspection preserve identical WGS84 [lng, lat], IDs, and session associations', () => {
+  const now = 1_767_171_600_000;
+  const session = createSessionRecord({
+    identity: {
+      sequenceNumber: 2,
+      id: 'sess-consistency',
+      code: '#2',
+      defaultTitle: 'Consistency Run',
+    },
+    initialStatus: 'active',
+    now,
+  });
+  const s1 = createGpsSample({
+    sessionId: session.id,
+    segmentIndex: 0,
+    latitude: 9.071234,
+    longitude: 7.391234,
+    timestamp: now + 1_000,
+    accuracyMeters: 4,
+    source: 'capacitor-watch',
+  });
+  const s2 = createGpsSample({
+    sessionId: session.id,
+    segmentIndex: 0,
+    latitude: 9.072345,
+    longitude: 7.392345,
+    timestamp: now + 12_000,
+    accuracyMeters: 4,
+    source: 'capacitor-watch',
+  });
+  assert.ok(s1 && s2);
+
+  const directGeoJson = buildSessionRouteGeoJson(
+    { [session.id]: [s1, s2] },
+    [
+      {
+        id: session.id,
+        title: session.title,
+        status: session.status,
+        interrupted: false,
+      },
+    ],
+    null,
+  );
+  const analytics = computeFieldAnalytics({
+    sessions: [session],
+    samplesBySession: { [session.id]: [s1, s2] },
+    pins: [],
+    networkMeasurements: [],
+    nowMs: now + 20_000,
+  });
+
+  const directLine = directGeoJson.features.find(
+    (f) => f.geometry.type === 'LineString',
+  );
+  const analyticsLine = analytics.filteredRoutesGeoJson.features.find(
+    (f) => f.geometry.type === 'LineString',
+  );
+  assert.ok(directLine && analyticsLine);
+  assert.deepEqual(
+    analyticsLine.geometry.coordinates,
+    directLine.geometry.coordinates,
+  );
+  assert.deepEqual(directLine.geometry.coordinates, [
+    [7.391234, 9.071234],
+    [7.392345, 9.072345],
+  ]);
+  assert.equal(analyticsLine.properties.sessionId, session.id);
+
+  const inspected = inspectGeographicLocation({
+    latitude: 9.071234,
+    longitude: 7.391234,
+    activeLayerId: 'all',
+    analytics,
+    zoom: 17,
+    contextLabel: 'Main Map',
+  });
+  assert.ok(inspected.feature);
+  assert.equal(inspected.feature?.sessionId, session.id);
+  assert.equal(inspected.feature?.sessionName, 'Consistency Run');
 });
