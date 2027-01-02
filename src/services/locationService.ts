@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { Geolocation, type Position } from '@capacitor/geolocation';
+import { isFiniteCoord, toFiniteOrNull } from './gpsRecording';
 
 export type LocationPermissionState =
   | 'unknown'
@@ -66,26 +67,9 @@ export function isNativePlatform(): boolean {
   return Capacitor.isNativePlatform();
 }
 
-function isValidCoordinate(lat: unknown, lng: unknown): lat is number {
-  return (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
-  );
-}
-
-function toFiniteOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 export function normalizePosition(position: Position): DeviceLocationFix | null {
   const coords = position?.coords;
-  if (!coords || !isValidCoordinate(coords.latitude, coords.longitude)) {
+  if (!coords || !isFiniteCoord(coords.latitude, coords.longitude)) {
     return null;
   }
 

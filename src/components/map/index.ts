@@ -1,9 +1,5 @@
 export { DateSelector, type DateSelectorProps } from './DateSelector';
 export {
-  ExplodedControl,
-  type ExplodedControlProps,
-} from './ExplodedControl';
-export {
   ExplodedLayersDrawer,
   type ExplodedLayersDrawerProps,
 } from './ExplodedLayersDrawer';

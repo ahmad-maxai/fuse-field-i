@@ -522,22 +522,27 @@ export async function saveGpsSamples(
   });
 }
 
-export async function loadGpsSamplesForSession(
-  sessionId: string,
-): Promise<GpsSample[]> {
+async function readOrderedStoreRecords<T extends { timestamp: number }>(
+  storeName: string,
+  normalize: (raw: unknown) => T | null,
+  errorMessage: string,
+  sessionId?: string,
+): Promise<T[]> {
   const db = await openSessionDatabase();
 
-  return new Promise<GpsSample[]>((resolve, reject) => {
-    const tx = db.transaction(GPS_SAMPLES_STORE, 'readonly');
-    const store = tx.objectStore(GPS_SAMPLES_STORE);
-    const index = store.index('bySession');
-    const request = index.getAll(sessionId);
+  return new Promise<T[]>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const request =
+      sessionId !== undefined
+        ? store.index('bySession').getAll(sessionId)
+        : store.getAll();
 
     request.onsuccess = () => {
       const rawItems = Array.isArray(request.result) ? request.result : [];
-      const records: GpsSample[] = [];
+      const records: T[] = [];
       for (const item of rawItems) {
-        const normalized = normalizeStoredGpsSample(item);
+        const normalized = normalize(item);
         if (normalized) {
           records.push(normalized);
         }
@@ -548,47 +553,29 @@ export async function loadGpsSamplesForSession(
 
     request.onerror = () => {
       reject(
-        new SessionStorageError(
-          'read-failed',
-          `Failed to read GPS samples for session "${sessionId}".`,
-          request.error,
-        ),
+        new SessionStorageError('read-failed', errorMessage, request.error),
       );
     };
   });
 }
 
-export async function loadAllGpsSamples(): Promise<GpsSample[]> {
-  const db = await openSessionDatabase();
+export function loadGpsSamplesForSession(
+  sessionId: string,
+): Promise<GpsSample[]> {
+  return readOrderedStoreRecords(
+    GPS_SAMPLES_STORE,
+    normalizeStoredGpsSample,
+    `Failed to read GPS samples for session "${sessionId}".`,
+    sessionId,
+  );
+}
 
-  return new Promise<GpsSample[]>((resolve, reject) => {
-    const tx = db.transaction(GPS_SAMPLES_STORE, 'readonly');
-    const store = tx.objectStore(GPS_SAMPLES_STORE);
-    const request = store.getAll();
-
-    request.onsuccess = () => {
-      const rawItems = Array.isArray(request.result) ? request.result : [];
-      const records: GpsSample[] = [];
-      for (const item of rawItems) {
-        const normalized = normalizeStoredGpsSample(item);
-        if (normalized) {
-          records.push(normalized);
-        }
-      }
-      records.sort((a, b) => a.timestamp - b.timestamp);
-      resolve(records);
-    };
-
-    request.onerror = () => {
-      reject(
-        new SessionStorageError(
-          'read-failed',
-          'Failed to read recorded GPS routes from local storage.',
-          request.error,
-        ),
-      );
-    };
-  });
+export function loadAllGpsSamples(): Promise<GpsSample[]> {
+  return readOrderedStoreRecords(
+    GPS_SAMPLES_STORE,
+    normalizeStoredGpsSample,
+    'Failed to read recorded GPS routes from local storage.',
+  );
 }
 
 /**
@@ -851,67 +838,23 @@ export async function saveNetworkMeasurements(
   });
 }
 
-export async function loadAllNetworkMeasurements(): Promise<
+export function loadAllNetworkMeasurements(): Promise<
   NetworkMeasurementRecord[]
 > {
-  const db = await openSessionDatabase();
-
-  return new Promise<NetworkMeasurementRecord[]>((resolve, reject) => {
-    const tx = db.transaction(NETWORK_MEASUREMENTS_STORE, 'readonly');
-    const request = tx.objectStore(NETWORK_MEASUREMENTS_STORE).getAll();
-
-    request.onsuccess = () => {
-      const rawItems = Array.isArray(request.result) ? request.result : [];
-      const records: NetworkMeasurementRecord[] = [];
-      for (const item of rawItems) {
-        const normalized = normalizeStoredNetworkMeasurement(item);
-        if (normalized) records.push(normalized);
-      }
-      records.sort((a, b) => a.timestamp - b.timestamp);
-      resolve(records);
-    };
-
-    request.onerror = () => {
-      reject(
-        new SessionStorageError(
-          'read-failed',
-          'Failed to load recorded network measurements from local storage.',
-          request.error,
-        ),
-      );
-    };
-  });
+  return readOrderedStoreRecords(
+    NETWORK_MEASUREMENTS_STORE,
+    normalizeStoredNetworkMeasurement,
+    'Failed to load recorded network measurements from local storage.',
+  );
 }
 
-export async function loadNetworkMeasurementsForSession(
+export function loadNetworkMeasurementsForSession(
   sessionId: string,
 ): Promise<NetworkMeasurementRecord[]> {
-  const db = await openSessionDatabase();
-
-  return new Promise<NetworkMeasurementRecord[]>((resolve, reject) => {
-    const tx = db.transaction(NETWORK_MEASUREMENTS_STORE, 'readonly');
-    const index = tx.objectStore(NETWORK_MEASUREMENTS_STORE).index('bySession');
-    const request = index.getAll(sessionId);
-
-    request.onsuccess = () => {
-      const rawItems = Array.isArray(request.result) ? request.result : [];
-      const records: NetworkMeasurementRecord[] = [];
-      for (const item of rawItems) {
-        const normalized = normalizeStoredNetworkMeasurement(item);
-        if (normalized) records.push(normalized);
-      }
-      records.sort((a, b) => a.timestamp - b.timestamp);
-      resolve(records);
-    };
-
-    request.onerror = () => {
-      reject(
-        new SessionStorageError(
-          'read-failed',
-          `Failed to read network measurements for session "${sessionId}".`,
-          request.error,
-        ),
-      );
-    };
-  });
+  return readOrderedStoreRecords(
+    NETWORK_MEASUREMENTS_STORE,
+    normalizeStoredNetworkMeasurement,
+    `Failed to read network measurements for session "${sessionId}".`,
+    sessionId,
+  );
 }

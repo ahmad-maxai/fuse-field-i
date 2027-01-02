@@ -41,13 +41,13 @@ export function DateSelector({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-2 py-1.5 text-xs font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)] min-[412px]:gap-1.5 min-[412px]:px-2.5"
+        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[var(--clipmax-border-subtle)] bg-[var(--clipmax-surface-primary)] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-[var(--clipmax-fg-primary)] transition-colors duration-150 hover:bg-[var(--clipmax-surface-secondary-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--clipmax-fg-primary)]"
       >
         <Calendar
-          className="h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-primary)]"
+          className="h-4 w-4 shrink-0 text-[var(--clipmax-fg-primary)]"
           strokeWidth={1.9}
         />
-        <span className="max-w-[72px] truncate">{selectedOption.label}</span>
+        <span>{selectedOption.label}</span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-[var(--clipmax-fg-muted)] transition-transform duration-150 ${
             open ? 'rotate-180' : ''

@@ -33,6 +33,7 @@ import {
   computeSessionDurationMs,
   formatSessionDateTimeLabel,
   formatSessionTimeOnly,
+  getLocalDayStart,
   getSessionDateGroupMeta,
   type SessionRecord,
 } from './sessionLifecycle';
@@ -170,11 +171,6 @@ interface CellAccumulator {
   north: number;
   sampleCount: number;
   pinCount: number;
-}
-
-function getLocalDayStart(timestamp: number): number {
-  const d = new Date(timestamp);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
 export function resolveTimeRangeWindow(

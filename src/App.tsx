@@ -861,10 +861,6 @@ export default function App() {
     }));
   }, []);
 
-  const handleToggleExploded = useCallback(() => {
-    setExplodedOpen((prev) => !prev);
-  }, []);
-
   function handleToggleTheme() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }
@@ -1144,7 +1140,6 @@ export default function App() {
               viewMode={viewMode}
               onChangeViewMode={setViewMode}
               explodedOpen={explodedOpen}
-              onToggleExploded={handleToggleExploded}
               layerVisibility={layerVisibility}
               onToggleLayer={handleToggleLayer}
               focusedLayerId={focusedLayerId}

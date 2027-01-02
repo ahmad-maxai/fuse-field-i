@@ -688,6 +688,7 @@ export function MapCanvas({
 
     let disposed = false;
     let map: MapLibreMap | null = null;
+    let cleanupRuntimeListeners: (() => void) | null = null;
 
     try {
       const instance = new MapLibreMap({
@@ -1021,8 +1022,7 @@ export function MapCanvas({
       setMapReady(true);
       syncProjectedGeometry(instance);
 
-      return () => {
-        disposed = true;
+      cleanupRuntimeListeners = () => {
         cancelLongPress();
         resizeObserver?.disconnect();
         if (resizeRafId !== null) {
@@ -1034,20 +1034,6 @@ export function MapCanvas({
         container.removeEventListener('pointerup', onContainerPointerEnd);
         container.removeEventListener('pointercancel', onContainerPointerEnd);
         container.removeEventListener('wheel', onContainerWheel);
-        if (moveRafRef.current !== null) {
-          window.cancelAnimationFrame(moveRafRef.current);
-          moveRafRef.current = null;
-        }
-        inspectedMarkerRef.current?.remove();
-        inspectedMarkerRef.current = null;
-        locationMarkerRef.current?.remove();
-        locationMarkerRef.current = null;
-        accuracyMarkerRef.current?.remove();
-        accuracyMarkerRef.current = null;
-        accuracyRingElRef.current = null;
-        mapRef.current = null;
-        setMapReady(false);
-        map?.remove();
       };
     } catch (error) {
       setStatus('unavailable');
@@ -1060,6 +1046,7 @@ export function MapCanvas({
 
     return () => {
       disposed = true;
+      cleanupRuntimeListeners?.();
       if (moveRafRef.current !== null) {
         window.cancelAnimationFrame(moveRafRef.current);
         moveRafRef.current = null;

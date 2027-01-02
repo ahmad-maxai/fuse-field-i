@@ -682,21 +682,27 @@ function adaptStyleForViewAndVisibility(
   return cloned;
 }
 
-export async function resolveAreaCoveredMapStyleSpec({
+async function resolveRemoteProviderStyle({
+  providerId,
   styleId,
+  maptilerSlug,
+  customUrl,
   theme,
   viewMode,
   baseMapVisible,
-  overrideProvider,
+  maptilerErrorMessage,
+  customErrorMessage,
 }: {
-  styleId: AreaCoveredMapStyleId;
+  providerId: Exclude<MapProviderId, 'open'>;
+  styleId: string;
+  maptilerSlug: string;
+  customUrl: string;
   theme: UiTheme;
   viewMode: MapViewMode;
   baseMapVisible: boolean;
-  overrideProvider?: MapProviderId;
+  maptilerErrorMessage: string;
+  customErrorMessage: string;
 }): Promise<MapStyleSpecResult> {
-  const providerId = getConfiguredMapProvider(overrideProvider);
-
   if (providerId === 'maptiler') {
     const apiKey =
       (typeof import.meta.env !== 'undefined'
@@ -714,18 +720,9 @@ export async function resolveAreaCoveredMapStyleSpec({
       };
     }
 
-    const styleSlug =
-      styleId === 'satellite'
-        ? 'hybrid'
-        : styleId === 'terrain'
-          ? 'outdoor-v2'
-          : theme === 'dark'
-            ? 'dataviz-dark'
-            : 'dataviz-light';
-
     try {
       const remoteStyle = await fetchCachedStyle(
-        `https://api.maptiler.com/maps/${styleSlug}/style.json?key=${encodeURIComponent(apiKey)}`,
+        `https://api.maptiler.com/maps/${maptilerSlug}/style.json?key=${encodeURIComponent(apiKey)}`,
       );
       return {
         ready: true,
@@ -745,61 +742,91 @@ export async function resolveAreaCoveredMapStyleSpec({
         providerId,
         providerLabel: 'MapTiler Cloud',
         reason: 'fetch-error',
-        message:
-          error instanceof Error
-            ? error.message
-            : `Unable to load MapTiler ${styleId} style.`,
+        message: error instanceof Error ? error.message : maptilerErrorMessage,
         attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
       };
     }
   }
 
-  if (providerId === 'custom') {
+  if (!customUrl) {
+    return {
+      ready: false,
+      providerId,
+      providerLabel: 'Custom Map Provider',
+      reason: 'missing-custom-url',
+      message: `Missing style URL environment variable for "${styleId}" style.`,
+      attributionItems: [OSM_ATTRIBUTION],
+    };
+  }
+
+  try {
+    const remoteStyle = await fetchCachedStyle(customUrl);
+    return {
+      ready: true,
+      providerId,
+      providerLabel: 'Custom Map Provider',
+      style: adaptStyleForViewAndVisibility(
+        remoteStyle,
+        theme,
+        viewMode,
+        baseMapVisible,
+      ),
+      attributionItems: [OSM_ATTRIBUTION],
+    };
+  } catch (error) {
+    return {
+      ready: false,
+      providerId,
+      providerLabel: 'Custom Map Provider',
+      reason: 'fetch-error',
+      message: error instanceof Error ? error.message : customErrorMessage,
+      attributionItems: [OSM_ATTRIBUTION],
+    };
+  }
+}
+
+export async function resolveAreaCoveredMapStyleSpec({
+  styleId,
+  theme,
+  viewMode,
+  baseMapVisible,
+  overrideProvider,
+}: {
+  styleId: AreaCoveredMapStyleId;
+  theme: UiTheme;
+  viewMode: MapViewMode;
+  baseMapVisible: boolean;
+  overrideProvider?: MapProviderId;
+}): Promise<MapStyleSpecResult> {
+  const providerId = getConfiguredMapProvider(overrideProvider);
+
+  if (providerId !== 'open') {
     const hasEnv = typeof import.meta.env !== 'undefined';
-    const urlMap: Record<AreaCoveredMapStyleId, string> = {
+    const customUrls: Record<AreaCoveredMapStyleId, string> = {
       satellite: (hasEnv ? import.meta.env.VITE_MAP_STYLE_SATELLITE?.trim() : '') || '',
       terrain: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
       heat: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
     };
-    const targetUrl = urlMap[styleId];
-    if (!targetUrl) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        reason: 'missing-custom-url',
-        message: `Missing style URL environment variable for "${styleId}" style.`,
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    }
+    const maptilerSlug =
+      styleId === 'satellite'
+        ? 'hybrid'
+        : styleId === 'terrain'
+          ? 'outdoor-v2'
+          : theme === 'dark'
+            ? 'dataviz-dark'
+            : 'dataviz-light';
 
-    try {
-      const remoteStyle = await fetchCachedStyle(targetUrl);
-      return {
-        ready: true,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        style: adaptStyleForViewAndVisibility(
-          remoteStyle,
-          theme,
-          viewMode,
-          baseMapVisible,
-        ),
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    } catch (error) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        reason: 'fetch-error',
-        message:
-          error instanceof Error
-            ? error.message
-            : `Unable to fetch custom ${styleId} map style.`,
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    }
+    return resolveRemoteProviderStyle({
+      providerId,
+      styleId,
+      maptilerSlug,
+      customUrl: customUrls[styleId],
+      theme,
+      viewMode,
+      baseMapVisible,
+      maptilerErrorMessage: `Unable to load MapTiler ${styleId} style.`,
+      customErrorMessage: `Unable to fetch custom ${styleId} map style.`,
+    });
   }
 
   // Open provider: Satellite (default), Terrain (topographic relief), Heat (measurement density base)
@@ -855,21 +882,14 @@ export async function resolveMapStyleSpec({
 }): Promise<MapStyleSpecResult> {
   const providerId = getConfiguredMapProvider(overrideProvider);
 
-  if (providerId === 'maptiler') {
-    const apiKey = import.meta.env.VITE_MAPTILER_API_KEY?.trim() || '';
-    if (!apiKey) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'MapTiler Cloud',
-        reason: 'missing-key',
-        message:
-          'VITE_MAP_PROVIDER is set to "maptiler" without VITE_MAPTILER_API_KEY configured.',
-        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
-      };
-    }
-
-    const styleSlug =
+  if (providerId !== 'open') {
+    const hasEnv = typeof import.meta.env !== 'undefined';
+    const customUrls: Record<MapStyleId, string> = {
+      satellite: (hasEnv ? import.meta.env.VITE_MAP_STYLE_SATELLITE?.trim() : '') || '',
+      heat: (hasEnv ? import.meta.env.VITE_MAP_STYLE_HEAT?.trim() : '') || '',
+      street: (hasEnv ? import.meta.env.VITE_MAP_STYLE_STREET?.trim() : '') || '',
+    };
+    const maptilerSlug =
       styleId === 'satellite'
         ? 'hybrid'
         : styleId === 'heat'
@@ -880,82 +900,17 @@ export async function resolveMapStyleSpec({
             ? 'streets-v2-dark'
             : 'streets-v2';
 
-    try {
-      const remoteStyle = await fetchCachedStyle(
-        `https://api.maptiler.com/maps/${styleSlug}/style.json?key=${encodeURIComponent(apiKey)}`,
-      );
-      return {
-        ready: true,
-        providerId,
-        providerLabel: 'MapTiler Cloud',
-        style: adaptStyleForViewAndVisibility(
-          remoteStyle,
-          theme,
-          viewMode,
-          baseMapVisible,
-        ),
-        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
-      };
-    } catch (error) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'MapTiler Cloud',
-        reason: 'fetch-error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to load MapTiler style configuration.',
-        attributionItems: [MAPTILER_ATTRIBUTION, OSM_ATTRIBUTION],
-      };
-    }
-  }
-
-  if (providerId === 'custom') {
-    const urlMap: Record<MapStyleId, string> = {
-      satellite: import.meta.env.VITE_MAP_STYLE_SATELLITE?.trim() || '',
-      heat: import.meta.env.VITE_MAP_STYLE_HEAT?.trim() || '',
-      street: import.meta.env.VITE_MAP_STYLE_STREET?.trim() || '',
-    };
-    const targetUrl = urlMap[styleId];
-    if (!targetUrl) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        reason: 'missing-custom-url',
-        message: `Missing style URL environment variable for "${styleId}" style.`,
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    }
-
-    try {
-      const remoteStyle = await fetchCachedStyle(targetUrl);
-      return {
-        ready: true,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        style: adaptStyleForViewAndVisibility(
-          remoteStyle,
-          theme,
-          viewMode,
-          baseMapVisible,
-        ),
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    } catch (error) {
-      return {
-        ready: false,
-        providerId,
-        providerLabel: 'Custom Map Provider',
-        reason: 'fetch-error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to fetch custom map style URL.',
-        attributionItems: [OSM_ATTRIBUTION],
-      };
-    }
+    return resolveRemoteProviderStyle({
+      providerId,
+      styleId,
+      maptilerSlug,
+      customUrl: customUrls[styleId],
+      theme,
+      viewMode,
+      baseMapVisible,
+      maptilerErrorMessage: 'Unable to load MapTiler style configuration.',
+      customErrorMessage: 'Unable to fetch custom map style URL.',
+    });
   }
 
   // Default: keyless open providers (EOX Sentinel-2 CC-BY-4.0 + OpenFreeMap OpenMapTiles)

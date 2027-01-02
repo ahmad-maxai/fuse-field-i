@@ -1,7 +1,10 @@
 export { Divider, DragHandle } from './Divider';
 export {
+  FIELD_I_LOCKUP_ASSET,
   FIELD_I_LOGO_ASSET,
+  FieldIBrandLockup,
   FieldIBrandMark,
+  type FieldIBrandLockupProps,
   type FieldIBrandMarkProps,
 } from './FieldIBrandMark';
 export {

@@ -53,7 +53,7 @@ export function MapStyleSelector({
       <div
         role="group"
         aria-label="Map Styles"
-        className="flex items-center gap-1"
+        className="flex items-center gap-1.5"
       >
         {MAP_STYLE_OPTIONS.map((option) => {
           const isSelected = option.id === selectedStyle;
@@ -64,7 +64,7 @@ export function MapStyleSelector({
               aria-label={option.label}
               aria-pressed={isSelected}
               onClick={() => onSelectStyle(option.id)}
-              className={`relative h-[17px] w-[22px] overflow-hidden rounded-[5px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] min-[412px]:h-[21px] min-[412px]:w-[28px] ${
+              className={`relative h-[24px] w-[32px] overflow-hidden rounded-[6px] transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--clipmax-fg-primary)] min-[412px]:h-[26px] min-[412px]:w-[36px] ${
                 isSelected
                   ? 'border border-[var(--clipmax-bg-main)] ring-2 ring-[var(--clipmax-fg-primary)]'
                   : 'border border-[var(--clipmax-border-subtle)] opacity-85 hover:opacity-100'

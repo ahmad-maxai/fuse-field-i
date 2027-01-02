@@ -202,6 +202,43 @@ export function hasQuickCaptureContent(parts: {
   return hasNote || hasContact || Boolean(parts.hasPhoto) || hasPu;
 }
 
+function buildBaseFieldPinRecord(input: {
+  id: string;
+  kind: FieldPinKind;
+  title: string;
+  note: string | null;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  locationSource: FieldPinLocationSource;
+  sessionId?: string | null;
+  now: number;
+}): FieldPinRecord {
+  return {
+    id: input.id,
+    schemaVersion: FIELD_PIN_SCHEMA_VERSION,
+    kind: input.kind,
+    title: input.title,
+    note: input.note,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    accuracyMeters:
+      typeof input.accuracyMeters === 'number' &&
+      Number.isFinite(input.accuracyMeters)
+        ? input.accuracyMeters
+        : null,
+    locationSource: input.locationSource,
+    createdAt: input.now,
+    updatedAt: input.now,
+    sessionId: input.sessionId ?? null,
+    contact: null,
+    photo: null,
+    potentialUsers: null,
+    puObservation: null,
+    syncStatus: 'not-synced',
+  };
+}
+
 export function createWaypointPin(input: {
   name?: string;
   latitude: number;
@@ -217,29 +254,18 @@ export function createWaypointPin(input: {
   const now = input.now ?? Date.now();
   const trimmedName = input.name?.trim();
 
-  return {
+  return buildBaseFieldPinRecord({
     id: generateFieldPinId('waypoint'),
-    schemaVersion: FIELD_PIN_SCHEMA_VERSION,
     kind: 'waypoint',
     title: trimmedName || 'Waypoint',
     note: null,
     latitude: input.latitude,
     longitude: input.longitude,
-    accuracyMeters:
-      typeof input.accuracyMeters === 'number' &&
-      Number.isFinite(input.accuracyMeters)
-        ? input.accuracyMeters
-        : null,
+    accuracyMeters: input.accuracyMeters,
     locationSource: input.locationSource,
-    createdAt: now,
-    updatedAt: now,
-    sessionId: input.sessionId ?? null,
-    contact: null,
-    photo: null,
-    potentialUsers: null,
-    puObservation: null,
-    syncStatus: 'not-synced',
-  };
+    sessionId: input.sessionId,
+    now,
+  });
 }
 
 export function createObservationPin(input: {
@@ -264,29 +290,18 @@ export function createObservationPin(input: {
   const now = input.now ?? Date.now();
   const trimmedNote = input.note?.trim() || null;
 
-  return {
+  return buildBaseFieldPinRecord({
     id: generateFieldPinId('observation'),
-    schemaVersion: FIELD_PIN_SCHEMA_VERSION,
     kind: 'observation',
     title: trimmedTitle.slice(0, 100),
     note: trimmedNote ? trimmedNote.slice(0, 1000) : null,
     latitude: input.latitude,
     longitude: input.longitude,
-    accuracyMeters:
-      typeof input.accuracyMeters === 'number' &&
-      Number.isFinite(input.accuracyMeters)
-        ? input.accuracyMeters
-        : null,
+    accuracyMeters: input.accuracyMeters,
     locationSource: input.locationSource,
-    createdAt: now,
-    updatedAt: now,
-    sessionId: input.sessionId ?? null,
-    contact: null,
-    photo: null,
-    potentialUsers: null,
-    puObservation: null,
-    syncStatus: 'not-synced',
-  };
+    sessionId: input.sessionId,
+    now,
+  });
 }
 
 export function createQuickCapturePin(input: {

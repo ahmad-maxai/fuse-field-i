@@ -192,36 +192,42 @@ export function useSessionRecording({
     [],
   );
 
+  const nativePayloadToGpsSample = useCallback(
+    (raw: NativeGpsSamplePayload): GpsSample | null =>
+      createGpsSample({
+        sessionId: raw.sessionId,
+        segmentIndex: raw.segmentIndex,
+        latitude: raw.latitude,
+        longitude: raw.longitude,
+        timestamp: raw.timestamp,
+        accuracyMeters: raw.accuracyMeters,
+        altitudeMeters: raw.altitudeMeters,
+        speedMps: raw.speedMps,
+        headingDegrees: raw.headingDegrees,
+        source: 'native-fg-service',
+        provider: raw.provider ?? null,
+        elapsedRealtimeNanos: raw.elapsedRealtimeNanos ?? null,
+        validationState: raw.validationState,
+        rejectionReason: raw.rejectionReason ?? null,
+        movementState: raw.movementState,
+        motionConfidence: raw.motionConfidence ?? null,
+        sensorSupport: raw.sensorSupport,
+        smoothedLatitude: raw.smoothedLatitude ?? null,
+        smoothedLongitude: raw.smoothedLongitude ?? null,
+        distanceDeltaMeters: raw.distanceDeltaMeters ?? null,
+        impliedSpeedMps: raw.impliedSpeedMps ?? null,
+        routeDecision: raw.routeDecision,
+      }),
+    [],
+  );
+
   const drainNativeBuffer = useCallback(async () => {
     if (!nativeAndroid) return;
     try {
       const drained = await FieldIRecording.drainBufferedSamples();
       const normalized: GpsSample[] = [];
       for (const raw of drained.samples ?? []) {
-        const sample = createGpsSample({
-          sessionId: raw.sessionId,
-          segmentIndex: raw.segmentIndex,
-          latitude: raw.latitude,
-          longitude: raw.longitude,
-          timestamp: raw.timestamp,
-          accuracyMeters: raw.accuracyMeters,
-          altitudeMeters: raw.altitudeMeters,
-          speedMps: raw.speedMps,
-          headingDegrees: raw.headingDegrees,
-          source: 'native-fg-service',
-          provider: raw.provider ?? null,
-          elapsedRealtimeNanos: raw.elapsedRealtimeNanos ?? null,
-          validationState: raw.validationState,
-          rejectionReason: raw.rejectionReason ?? null,
-          movementState: raw.movementState,
-          motionConfidence: raw.motionConfidence ?? null,
-          sensorSupport: raw.sensorSupport,
-          smoothedLatitude: raw.smoothedLatitude ?? null,
-          smoothedLongitude: raw.smoothedLongitude ?? null,
-          distanceDeltaMeters: raw.distanceDeltaMeters ?? null,
-          impliedSpeedMps: raw.impliedSpeedMps ?? null,
-          routeDecision: raw.routeDecision,
-        });
+        const sample = nativePayloadToGpsSample(raw);
         if (sample) normalized.push(sample);
       }
 
@@ -502,30 +508,7 @@ export function useSessionRecording({
         const sampleListener = await FieldIRecording.addListener(
           'onGpsSample',
           (raw: NativeGpsSamplePayload) => {
-            const sample = createGpsSample({
-              sessionId: raw.sessionId,
-              segmentIndex: raw.segmentIndex,
-              latitude: raw.latitude,
-              longitude: raw.longitude,
-              timestamp: raw.timestamp,
-              accuracyMeters: raw.accuracyMeters,
-              altitudeMeters: raw.altitudeMeters,
-              speedMps: raw.speedMps,
-              headingDegrees: raw.headingDegrees,
-              source: 'native-fg-service',
-              provider: raw.provider ?? null,
-              elapsedRealtimeNanos: raw.elapsedRealtimeNanos ?? null,
-              validationState: raw.validationState,
-              rejectionReason: raw.rejectionReason ?? null,
-              movementState: raw.movementState,
-              motionConfidence: raw.motionConfidence ?? null,
-              sensorSupport: raw.sensorSupport,
-              smoothedLatitude: raw.smoothedLatitude ?? null,
-              smoothedLongitude: raw.smoothedLongitude ?? null,
-              distanceDeltaMeters: raw.distanceDeltaMeters ?? null,
-              impliedSpeedMps: raw.impliedSpeedMps ?? null,
-              routeDecision: raw.routeDecision,
-            });
+            const sample = nativePayloadToGpsSample(raw);
             if (!sample) return;
             void commitSamples([sample]);
             if (mountedRef.current) {

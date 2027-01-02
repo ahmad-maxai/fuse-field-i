@@ -1,5 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
-import type { RefObject } from 'react';
+import { useCallback, useLayoutEffect, useState, type RefObject } from 'react';
 import { useReducedMotion } from 'motion/react';
 import type { OverlayOriginRect } from '../types/navigation';
 

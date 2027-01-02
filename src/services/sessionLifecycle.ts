@@ -411,7 +411,7 @@ export function getSessionStatusLabel(
   }
 }
 
-function getLocalDayStart(timestamp: number): number {
+export function getLocalDayStart(timestamp: number): number {
   const d = new Date(timestamp);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }

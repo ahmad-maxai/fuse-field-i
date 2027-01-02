@@ -136,7 +136,7 @@ export const ROUTE_GAP_TIME_THRESHOLD_MS = 60_000;
 export const ROUTE_GAP_DISTANCE_METERS = 500;
 export const ROUTE_GAP_JUMP_TIME_MS = 15_000;
 
-function isFiniteCoord(lat: unknown, lng: unknown): lat is number {
+export function isFiniteCoord(lat: unknown, lng: unknown): lat is number {
   return (
     typeof lat === 'number' &&
     typeof lng === 'number' &&
@@ -149,7 +149,7 @@ function isFiniteCoord(lat: unknown, lng: unknown): lat is number {
   );
 }
 
-function toFiniteOrNull(value: unknown): number | null {
+export function toFiniteOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 

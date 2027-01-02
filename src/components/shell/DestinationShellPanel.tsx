@@ -36,7 +36,6 @@ export interface DestinationShellPanelProps {
   viewMode: MapViewMode;
   onChangeViewMode: (mode: MapViewMode) => void;
   explodedOpen: boolean;
-  onToggleExploded: () => void;
   layerVisibility: Record<ExplodedLayerId, boolean>;
   onToggleLayer: (layerId: ExplodedLayerId) => void;
   focusedLayerId: ExplodedLayerId | null;
@@ -90,7 +89,6 @@ export function DestinationShellPanel({
   viewMode,
   onChangeViewMode,
   explodedOpen,
-  onToggleExploded,
   layerVisibility,
   onToggleLayer,
   focusedLayerId,
@@ -203,8 +201,6 @@ export function DestinationShellPanel({
                     onSelectStyle={onSelectStyle}
                     viewMode={viewMode}
                     onChangeViewMode={onChangeViewMode}
-                    explodedSelected={explodedOpen}
-                    onToggleExploded={onToggleExploded}
                   />
                 </motion.div>
               ) : null}
